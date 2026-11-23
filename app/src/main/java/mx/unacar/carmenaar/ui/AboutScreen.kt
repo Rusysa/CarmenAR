@@ -1,0 +1,161 @@
+package mx.unacar.carmenaar.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import mx.unacar.carmenaar.data.CarmenDataset
+import mx.unacar.carmenaar.ui.components.CarmenCard
+import mx.unacar.carmenaar.ui.components.ScreenHeader
+import mx.unacar.carmenaar.ui.components.SectionLabel
+import mx.unacar.carmenaar.ui.theme.CarmenAccent
+import mx.unacar.carmenaar.ui.theme.CarmenBg
+import mx.unacar.carmenaar.ui.theme.CarmenPrimary
+import mx.unacar.carmenaar.ui.theme.CarmenTextDim
+
+@Composable
+fun AboutScreen(
+    dataset: CarmenDataset,
+    onBack: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CarmenBg),
+    ) {
+        ScreenHeader(
+            title = "Metodologia y aviso",
+            subtitle = "Como funciona el prototipo",
+            onBack = onBack,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            CarmenCard(borderColor = Color(0xFFFF6B6B).copy(alpha = 0.6f)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    SectionLabel("Aviso importante")
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = dataset.meta.advertencia,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFFFB4B4),
+                    )
+                }
+            }
+
+            CarmenCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    SectionLabel("Que hace la app")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "CarmenAR proyecta sobre la camara un volumen azul con la altura " +
+                            "estimada del agua y una ruta direccional hacia el refugio temporal mas " +
+                            "cercano. Toda la informacion viaja dentro del APK: no se consulta " +
+                            "ningun servidor y no se requiere internet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+
+            CarmenCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    SectionLabel("Modelo de tirante (demostrativo)")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "tirante = tiranteBase(escenario) x factorRiesgo(colonia) + ajustePorCota\n\n" +
+                            "ajustePorCota = (2.30 m - cotaTerreno) x 0.15, acotado a [-0.10, +0.20]\n\n" +
+                            "El resultado se limita a 0.00-3.00 m. Los escenarios (monitoreo, lluvias, " +
+                            "norte, huracan categoria 1 y 3) son precargados y sustituyen la falta de " +
+                            "datos oficiales en tiempo real.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CarmenTextDim,
+                    )
+                }
+            }
+
+            CarmenCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    SectionLabel("Calculo de ruta")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "La distancia al refugio se calcula con la formula de Haversine y el " +
+                            "rumbo inicial con trigonometria esferica. La brujula usa el sensor de " +
+                            "rotacion del telefono y se corrige con la declinacion magnetica local " +
+                            "(-1 grado). El tiempo de caminata se estima a 72 metros por minuto.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CarmenTextDim,
+                    )
+                }
+            }
+
+            CarmenCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    SectionLabel("Datos y trazabilidad")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Fuente: ${dataset.meta.fuente}\n\n" +
+                            "Version del repositorio: ${dataset.meta.version}\n" +
+                            "Actualizacion: ${dataset.meta.fechaActualizacion}\n" +
+                            "Colonias: ${dataset.colonias.size} · Refugios: ${dataset.refugios.size}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CarmenTextDim,
+                    )
+                }
+            }
+
+            CarmenCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    SectionLabel("Pendientes antes de un uso real")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "1. Validar cotas, tirantes y refugios con Proteccion Civil y CONAGUA.\n" +
+                            "2. Incorporar el modelo oficial de marejada ciclonica.\n" +
+                            "3. Probar la precision de ARCore y la brujula en campo.\n" +
+                            "4. Firmar el APK de release y revisar el permiso de ubicacion.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CarmenTextDim,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                text = "CarmenAR · Prototipo academico",
+                style = MaterialTheme.typography.labelLarge,
+                color = CarmenPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Proyecto final: Innovacion Local para I+D · Semanas 1 y 2\n" +
+                    "Ciudad del Carmen, Campeche",
+                style = MaterialTheme.typography.labelSmall,
+                color = CarmenTextDim,
+            )
+            Text(
+                text = "Construido con Kotlin, Jetpack Compose, ARCore y SceneView. " +
+                    "Renderizado procedural: sin modelos 3D externos.",
+                style = MaterialTheme.typography.labelSmall,
+                color = CarmenAccent,
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}

@@ -1,0 +1,187 @@
+{
+  "meta": {
+    "nombre": "CarmenAR - repositorio local",
+    "version": "1.0.0-demo",
+    "fecha_actualizacion": "2026-11-23",
+    "coordenadas_origen": "WGS84 (EPSG:4326)",
+    "fuente": "Datos de demostracion elaborados para el prototipo academico CarmenAR. Coordenadas aproximadas de colonias e inmuebles de Ciudad del Carmen, Campeche.",
+    "advertencia": "PROTOTIPO ACADEMICO. Los tirantes, cotas y refugios son datos de demostracion y NO estan validados por Proteccion Civil. No usar esta aplicacion para tomar decisiones en una emergencia real."
+  },
+  "escenarios": [
+    {
+      "id": "monitoreo",
+      "nombre": "Monitoreo",
+      "nivel_alerta": 0,
+      "tirante_base": 0.05,
+      "descripcion": "Sin fenomeno hidrometeorologico relevante. Solo vigilancia."
+    },
+    {
+      "id": "lluvias",
+      "nombre": "Lluvias fuertes",
+      "nivel_alerta": 1,
+      "tirante_base": 0.2,
+      "descripcion": "Lluvias intensas con anegaciones puntuales en calles bajas."
+    },
+    {
+      "id": "norte",
+      "nombre": "Norte intenso",
+      "nivel_alerta": 2,
+      "tirante_base": 0.35,
+      "descripcion": "Frente frio con viento fuerte, marea de tormenta y lluvia persistente."
+    },
+    {
+      "id": "huracan_1",
+      "nombre": "Huracan cat. 1",
+      "nivel_alerta": 3,
+      "tirante_base": 0.75,
+      "descripcion": "Ciclón tropical categoria 1 cerca de la isla; marejada ciclonica moderada."
+    },
+    {
+      "id": "huracan_3",
+      "nombre": "Huracan cat. 3",
+      "nivel_alerta": 4,
+      "tirante_base": 1.25,
+      "descripcion": "Ciclón tropical categoria 3; marejada ciclonica severa e inundacion generalizada."
+    }
+  ],
+  "colonias": [
+    {
+      "id": "playon",
+      "nombre": "Col. Playon",
+      "lat": 18.6602,
+      "lon": -91.8238,
+      "cota_terreno": 1.7,
+      "factor_riesgo": 1.45,
+      "poblacion_aprox": 5200,
+      "descripcion": "Zona baja cercana a la costa norte; drenaje pluvial limitado."
+    },
+    {
+      "id": "aviacion",
+      "nombre": "Col. Aviacion",
+      "lat": 18.6409,
+      "lon": -91.7893,
+      "cota_terreno": 2.1,
+      "factor_riesgo": 1.2,
+      "poblacion_aprox": 7800,
+      "descripcion": "Colonia densamente poblada al sureste del centro historico."
+    },
+    {
+      "id": "centro",
+      "nombre": "Col. Centro",
+      "lat": 18.6511,
+      "lon": -91.8034,
+      "cota_terreno": 2.3,
+      "factor_riesgo": 1.05,
+      "poblacion_aprox": 9400,
+      "descripcion": "Centro historico; edificios antiguos y calles estrechas."
+    },
+    {
+      "id": "renovacion",
+      "nombre": "Col. Renovacion",
+      "lat": 18.6476,
+      "lon": -91.8142,
+      "cota_terreno": 1.9,
+      "factor_riesgo": 1.3,
+      "poblacion_aprox": 6100,
+      "descripcion": "Zona habitacional con escurrimientos hacia el poniente."
+    }
+  ],
+  "refugios": [
+    {
+      "id": "ref-01",
+      "nombre": "Universidad Autonoma del Carmen (UNACAR)",
+      "direccion": "Av. Concordia 22, Col. Centro",
+      "lat": 18.6523,
+      "lon": -91.8081,
+      "capacidad": 380,
+      "tipo": "Universidad",
+      "colonia": "centro",
+      "accesible": true,
+      "notas": "Campus principal, acceso por la avenida Concordia."
+    },
+    {
+      "id": "ref-02",
+      "nombre": "CBTIS 86",
+      "direccion": "Col. Aviacion",
+      "lat": 18.6404,
+      "lon": -91.7884,
+      "capacidad": 250,
+      "tipo": "Escuela",
+      "colonia": "aviacion",
+      "accesible": true,
+      "notas": "Patio central y aulas habilitadas como refugio."
+    },
+    {
+      "id": "ref-03",
+      "nombre": "Centro de Convenciones",
+      "direccion": "Blvd. Playa Norte, zona costera",
+      "lat": 18.6642,
+      "lon": -91.8191,
+      "capacidad": 500,
+      "tipo": "Centro de convenciones",
+      "colonia": "playon",
+      "accesible": true,
+      "notas": "Espacio amplio con acceso vehicular."
+    },
+    {
+      "id": "ref-04",
+      "nombre": "DIF Municipal",
+      "direccion": "Col. Centro",
+      "lat": 18.6492,
+      "lon": -91.8012,
+      "capacidad": 120,
+      "tipo": "Centro asistencial",
+      "colonia": "centro",
+      "accesible": true,
+      "notas": "Atencion a poblacion vulnerable."
+    },
+    {
+      "id": "ref-05",
+      "nombre": "Escuela Secundaria Tecnica No. 1",
+      "direccion": "Col. Renovacion",
+      "lat": 18.6478,
+      "lon": -91.8148,
+      "capacidad": 200,
+      "tipo": "Escuela",
+      "colonia": "renovacion",
+      "accesible": false,
+      "notas": "Acceso principal sobre la calle 31."
+    },
+    {
+      "id": "ref-06",
+      "nombre": "Instituto Tecnologico de Ciudad del Carmen",
+      "direccion": "Av. Manigua, zona sur",
+      "lat": 18.6372,
+      "lon": -91.7974,
+      "capacidad": 300,
+      "tipo": "Instituto tecnologico",
+      "colonia": "aviacion",
+      "accesible": true,
+      "notas": "Polideportivo y aulas del edificio A."
+    },
+    {
+      "id": "ref-07",
+      "nombre": "Centro Comunitario Col. Playon",
+      "direccion": "Col. Playon",
+      "lat": 18.6597,
+      "lon": -91.8233,
+      "capacidad": 90,
+      "tipo": "Centro comunitario",
+      "colonia": "playon",
+      "accesible": true,
+      "notas": "Refugio de proximidad para la colonia."
+    },
+    {
+      "id": "ref-08",
+      "nombre": "Escuela Primaria Benito Juarez",
+      "direccion": "Col. Centro",
+      "lat": 18.6546,
+      "lon": -91.7992,
+      "capacidad": 150,
+      "tipo": "Escuela",
+      "colonia": "centro",
+      "accesible": false,
+      "notas": "Aulas de la planta baja."
+    }
+  ]
+}
