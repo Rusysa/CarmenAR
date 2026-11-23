@@ -70,6 +70,8 @@ class DatasetRepository(private val context: Context) {
                     coloniaId = obj.optString("colonia"),
                     accesible = obj.optBoolean("accesible", false),
                     notas = obj.optString("notas"),
+                    estadoOperativo = obj.optString("estado_operativo", "conceptual"),
+                    fuente = obj.optString("fuente", ""),
                 )
             }
 

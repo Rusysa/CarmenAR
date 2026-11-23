@@ -87,8 +87,9 @@ fun SheltersScreen(
 
             item {
                 Text(
-                    text = "Los refugios y sus coordenadas son datos de demostracion. " +
-                        "Antes de un uso real deben validarse con Proteccion Civil municipal.",
+                    text = "Los lugares son referencias publicas reales de Ciudad del Carmen, " +
+                        "pero sus coordenadas y estado operativo siguen siendo aproximados. " +
+                        "Para un uso real deben validarse con Proteccion Civil municipal.",
                     style = MaterialTheme.typography.labelSmall,
                     color = CarmenTextDim,
                     modifier = Modifier.padding(top = 10.dp),

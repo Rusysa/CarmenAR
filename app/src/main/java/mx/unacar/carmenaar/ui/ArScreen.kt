@@ -328,6 +328,44 @@ fun ArScreen(
 
             Spacer(Modifier.weight(1f))
 
+            // Flecha visible en pantalla mientras se busca el plano AR.
+            // Evita que el usuario quede sin indicaciones solo por esperar un plano.
+            if (anchor == null && cercano != null) {
+                CarmenCard(
+                    color = Color.Black.copy(alpha = 0.72f),
+                    borderColor = CarmenAccent.copy(alpha = 0.45f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BearingDial(
+                            relativeBearing = relativoAlRefugio,
+                            modifier = Modifier.size(72.dp),
+                            color = CarmenAccent,
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            SectionLabel("Direccion al refugio")
+                            Text(
+                                text = cercano.refugio.nombre,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${GeoUtils.formatDistance(cercano.distanciaM)} · " +
+                                    instruccionDeGiro(cercano.rumboGrados, heading),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = CarmenAccent,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
             if (anchor == null) {
                 CarmenCard(
                     color = Color.Black.copy(alpha = 0.7f),

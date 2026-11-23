@@ -4,7 +4,7 @@ MVP Android nativo para prevención de inundaciones y orientación hacia refugio
 
 La aplicación opera sin internet una vez instalada. Incluye un modo de realidad aumentada con ARCore/SceneView y un modo de brújula/radar 2D como respaldo para equipos sin ARCore.
 
-> **Aviso:** todos los refugios, cotas, coordenadas y tirantes son datos demostrativos de carácter académico. Deben validarse con Protección Civil municipal y CONAGUA antes de cualquier uso operativo real.
+> **Aviso:** los refugios corresponden a lugares reales de referencia pública en Ciudad del Carmen, pero las ubicaciones y capacidades siguen siendo aproximadas y demostrativas. Algunos inmuebles pueden no estar habilitados hoy. Deben validarse con Protección Civil municipal y CONAGUA antes de cualquier uso operativo real.
 
 ## Funciones
 
@@ -22,7 +22,7 @@ El proyecto es compilable y contiene:
 
 - Datos locales en `app/src/main/assets/refugios_carmen.json`.
 - Cuatro colonias objetivo: Playón, Aviación, Centro y Renovación.
-- Ocho refugios demostrativos.
+- Seis refugios o sedes reales de referencia pública: UNACAR Campus II, Cancha Revolución, Unidad Deportiva 20 de Noviembre, DIF Carmen, Sección 47 y Centro Cultural Universitario.
 - Cinco escenarios de alerta precargados.
 - Lógica geodésica Haversine y cálculo de rumbo.
 - Motor demostrativo de riesgo/tirante.
@@ -98,7 +98,7 @@ El archivo `app/src/main/assets/refugios_carmen.json` contiene:
 - `meta`: procedencia, versión y advertencia.
 - `escenarios`: alertas y tirante base.
 - `colonias`: coordenadas, cota y factor de exposición.
-- `refugios`: nombre, dirección, coordenadas, capacidad y accesibilidad.
+- `refugios`: nombre, dirección, coordenadas, capacidad, accesibilidad, estado operativo y fuente pública.
 
 ### Modelo demostrativo de tirante
 
@@ -151,7 +151,7 @@ El tamaño real puede variar según la versión de Android Studio, el SDK y las 
 - ARCore puede estar ausente o no ser compatible.
 - ARCore no fue probado en campo con este repositorio.
 - La precisión de GPS, brújula y detección de planos depende del dispositivo y del entorno.
-- Las coordenadas son aproximadas.
+- Las coordenadas de los lugares reales son aproximadas y no prueban que estén habilitados.
 - No hay datos hidrometeorológicos oficiales en tiempo real.
 - La ruta es una dirección geométrica: no implementa navegación vial ni evita calles anegadas.
 - No debe usarse para decidir una evacuación real sin validar la información.

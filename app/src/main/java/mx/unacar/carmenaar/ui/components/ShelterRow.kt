@@ -85,6 +85,12 @@ fun ShelterRow(
                 if (item.refugio.accesible) {
                     StatusPill(text = "Accesible", color = CarmenAccent, filled = true)
                 }
+                Spacer(Modifier.height(4.dp))
+                StatusPill(
+                    text = if (item.refugio.estadoOperativo == "referencia_publica") "Referencia real" else "Conceptual",
+                    color = if (item.refugio.estadoOperativo == "referencia_publica") CarmenPrimary else CarmenTextDim,
+                    filled = false,
+                )
             }
         }
     }
@@ -125,6 +131,13 @@ fun ShelterDetailCard(item: RefugioCercano, modifier: Modifier = Modifier) {
                     text = item.refugio.notas,
                     style = MaterialTheme.typography.bodyMedium,
                     color = CarmenTextDim,
+                )
+            }
+            if (item.refugio.fuente.isNotBlank()) {
+                Text(
+                    text = "Fuente: ${item.refugio.fuente}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CarmenPrimary,
                 )
             }
         }

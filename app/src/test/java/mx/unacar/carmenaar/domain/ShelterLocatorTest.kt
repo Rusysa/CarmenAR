@@ -19,6 +19,8 @@ class ShelterLocatorTest {
         coloniaId = "centro",
         accesible = true,
         notas = "",
+        estadoOperativo = "conceptual",
+        fuente = "",
     )
 
     private val refugios = listOf(

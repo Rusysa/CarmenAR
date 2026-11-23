@@ -112,6 +112,9 @@ fun AboutScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Fuente: ${dataset.meta.fuente}\n\n" +
+                        "Referencias públicas consultadas: La Jornada Maya (27-jun-2024), UNACAR Campus II, " +
+                        "DIF Carmen, Waze/Google Maps y el registro público de Protección Civil. " +
+                        "Las coordenadas aproximadas no prueban que un inmueble esté abierto o habilitado.\n\n" +
                             "Version del repositorio: ${dataset.meta.version}\n" +
                             "Actualizacion: ${dataset.meta.fechaActualizacion}\n" +
                             "Colonias: ${dataset.colonias.size} · Refugios: ${dataset.refugios.size}",

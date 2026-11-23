@@ -33,6 +33,8 @@ data class Refugio(
     val coloniaId: String,
     val accesible: Boolean,
     val notas: String,
+    val estadoOperativo: String = "conceptual",
+    val fuente: String = "",
 )
 
 data class DatasetMeta(
