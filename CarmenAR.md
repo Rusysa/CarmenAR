@@ -70,7 +70,16 @@ Captura del flujo de video en tiempo real (cámara), detección de planos horizo
 
 ↓ *Generación procedural de geometría*
 
-### Capa 3: *(no incluida: continúa en la página 3 del PDF, no recibida)*
+### Capa 3: Presentación y renderizado local (Android UI + SceneView)
+
+- Interfaz nativa declarativa con Jetpack Compose y tema oscuro de emergencia.
+- Pantallas: riesgo/escenarios, refugios cercanos, radar-brújula 2D, metodología y vista AR.
+- Vista AR basada en `ARSceneView`, con detección de planos horizontales y anclaje en el entorno físico.
+- Geometría procedural mediante `CubeNode`, `PlaneNode`, `TubeNode`, `TextNode` y `Node`; no se cargan modelos 3D externos.
+- Renderizado del plano volumétrico azul, su superficie y línea de cota según el tirante estimado.
+- Chevrones de evacuación y etiquetas flotantes orientadas hacia el refugio temporal más cercano.
+- HUD de composición sobre la cámara con distancia, rumbo, nivel de alerta y ajuste visual del tirante.
+- Modo alternativo 2D para equipos sin ARCore o sin permisos de cámara.
 
 ---
 
