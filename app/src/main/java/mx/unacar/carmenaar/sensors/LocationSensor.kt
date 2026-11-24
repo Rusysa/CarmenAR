@@ -82,7 +82,14 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
     DisposableEffect(context, lifecycle, enabled, permissionGranted) {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         val handler = Handler(Looper.getMainLooper())
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= 31) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.PASSIVE_PROVIDER)
+        }
         var active = false
         var continuousListening = false
         var receiverRegistered = false
@@ -113,7 +120,14 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
                 !candidate.longitude.isFinite() || candidate.longitude !in -180.0..180.0
             ) return
             val accuracy = candidate.accuracy.takeIf { candidate.hasAccuracy() && it.isFinite() && it >= 0f }
-            val fix = LocationFixPolicy.Fix(candidate.elapsedRealtimeNanos, accuracy)
+            val candidateElapsedNanos = if (candidate.elapsedRealtimeNanos > 0L) {
+                candidate.elapsedRealtimeNanos
+            } else {
+                val nowNanos = SystemClock.elapsedRealtimeNanos()
+                val deltaMillis = (System.currentTimeMillis() - candidate.time).coerceAtLeast(0L)
+                (nowNanos - deltaMillis * 1_000_000L).coerceAtLeast(1L)
+            }
+            val fix = LocationFixPolicy.Fix(candidateElapsedNanos, accuracy)
             val previous = location.elapsedRealtimeNanos?.let { LocationFixPolicy.Fix(it, location.accuracyM) }
             val now = SystemClock.elapsedRealtimeNanos()
             if (!LocationFixPolicy.shouldAccept(fix, previous, now)) return
@@ -123,10 +137,10 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
                 accuracyM = accuracy,
                 provider = candidate.provider,
                 timeMillis = candidate.time,
-                elapsedRealtimeNanos = candidate.elapsedRealtimeNanos,
+                elapsedRealtimeNanos = candidateElapsedNanos,
                 ageMillis = LocationFixPolicy.ageMillis(fix, now),
                 acquisitionTimedOut = location.acquisitionTimedOut &&
-                    candidate.elapsedRealtimeNanos < acquisitionStartedNanos,
+                    candidateElapsedNanos < acquisitionStartedNanos,
             )
         }
 

@@ -43,6 +43,10 @@ fun HomeScreen(
     fueraDeArea: Boolean,
     heading: Float?,
     cercano: RefugioCercano?,
+    origenManual: Boolean,
+    origenLat: Double,
+    origenLon: Double,
+    onUsarGps: () -> Unit,
     onSolicitarUbicacion: () -> Unit,
     onAbrirAr: () -> Unit,
     onAbrirMapa: () -> Unit,
@@ -69,31 +73,45 @@ fun HomeScreen(
         CarmenCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Tu ubicación")
-                Text(ubicacion.statusMessage, style = MaterialTheme.typography.bodyLarge)
-                if (ubicacion.hasFix && ubicacion.permissionGranted) {
+                if (origenManual) {
+                    Text("Posición elegida en el mapa", style = MaterialTheme.typography.bodyLarge)
+                    Text(formatCoordenadas(origenLat, origenLon), color = CarmenTextDim)
+                    OutlinedButton(onClick = onUsarGps) { Text("Usar GPS en su lugar") }
+                    OutlinedButton(onClick = onAbrirMapa) { Text("Cambiar punto en el mapa") }
+                } else {
+                    Text(
+                        "El GPS es opcional: también puedes marcar en el mapa dónde estás.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Button(onClick = onAbrirMapa) { Text("Elegir mi punto en el mapa") }
+                    Text(ubicacion.statusMessage, color = CarmenTextDim)
+                }
+                if (!origenManual && ubicacion.hasFix && ubicacion.permissionGranted) {
                     Text(formatCoordenadas(ubicacion.lat!!, ubicacion.lon!!), color = CarmenTextDim)
                     Text(
                         "Precisión ±${ubicacion.accuracyM?.toInt() ?: "?"} m · ${ubicacion.provider ?: "sensor"}",
                         color = CarmenTextDim,
                     )
                 }
-                if (fueraDeArea && ubicacion.hasUsableFix) {
+                if (fueraDeArea) {
                     Text(
                         "Estás fuera de la cobertura de Carmen. Tu posición es real, pero el catálogo " +
                             "solo contiene refugios de esta ciudad; no busca refugios en tu zona.",
                         color = CarmenWarning,
                     )
                 }
-                if (!ubicacion.permissionGranted || !ubicacion.precisePermissionGranted) {
-                    Button(onClick = onSolicitarUbicacion) { Text("Permitir ubicación precisa") }
+                if (!origenManual && (!ubicacion.permissionGranted || !ubicacion.precisePermissionGranted)) {
+                    OutlinedButton(onClick = onSolicitarUbicacion) { Text("Usar GPS (permitir ubicación)") }
                     TextButton(onClick = {
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             "package:${context.packageName}".toUri()))
                     }) { Text("Permisos de la app") }
                 }
-                TextButton(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                }) { Text("Abrir ajustes GPS") }
+                if (!origenManual) {
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    }) { Text("Abrir ajustes GPS") }
+                }
             }
         }
         CarmenCard {
@@ -115,7 +133,7 @@ fun HomeScreen(
                         Text(instruccionDeGiro(cercano.rumboGrados, heading), Modifier.padding(start = 12.dp))
                     }
                 } else {
-                    Text("Esperando una posición válida para elegir el refugio. No se sustituye tu GPS por una colonia.")
+                    Text("Activa el GPS o marca tu punto en el mapa para ver el refugio más cercano. No se sustituye tu posición por una colonia.")
                 }
                 Text("Verifica con Protección Civil que la sede esté habilitada. No es una ruta peatonal segura garantizada.",
                     color = CarmenTextDim, style = MaterialTheme.typography.bodySmall)
@@ -126,7 +144,7 @@ fun HomeScreen(
         }
         Text("Flechas de evacuación y cotas relativas al suelo. Sin simulación ni volumen de agua.",
             color = CarmenTextDim)
-        OutlinedButton(onClick = onAbrirMapa, modifier = Modifier.fillMaxWidth()) { Text("Mapa y posición GPS") }
+        OutlinedButton(onClick = onAbrirMapa, modifier = Modifier.fillMaxWidth()) { Text("Mapa y mi posición") }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = onAbrirRadar, modifier = Modifier.weight(1f)) { Text("Brújula") }
             OutlinedButton(onClick = onAbrirRefugios, modifier = Modifier.weight(1f)) { Text("Refugios") }
@@ -135,10 +153,9 @@ fun HomeScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Mapas sin conexión")
                 Text(if (mapaOfflineListo) {
-                    "Mapa descargado y guardado. Listo para usar sin internet."
+                    "Mapa de Carmen actualizado y guardado. Funciona sin internet."
                 } else {
-                    "Falta preparar la copia offline. Al detectar internet se descargará obligatoriamente. " +
-                        "Mientras no haya conexión, está disponible el mapa básico incluido."
+                    "El mapa de Carmen y los refugios vienen incluidos en la app: funcionan sin internet desde el primer uso."
                 })
             }
         }

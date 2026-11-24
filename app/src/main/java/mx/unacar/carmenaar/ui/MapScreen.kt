@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -104,6 +105,10 @@ fun MapScreen(
     heading: Float?,
     estado: MapaEstado,
     ubicacion: DeviceLocation,
+    origenManualLat: Double?,
+    origenManualLon: Double?,
+    onElegirOrigen: (Double, Double) -> Unit,
+    onUsarGps: () -> Unit,
     onSolicitarUbicacion: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -111,17 +116,32 @@ fun MapScreen(
     val scope = rememberCoroutineScope()
     val enLinea = rememberOnline()
     val context = LocalContext.current
-    val mostrarGps = ubicacion.hasFix && ubicacion.permissionGranted
-    val marcadorLat = ubicacion.lat ?: 0.0
-    val marcadorLon = ubicacion.lon ?: 0.0
-    val refugiosMapa = remember(refugios, ubicacion.lat, ubicacion.lon, ubicacion.hasUsableFix) {
-        ordenarRefugiosMapa(refugios, ubicacion)
+    // La posición elegida en el mapa tiene prioridad; el GPS es opcional.
+    val origenManual = origenManualLat != null && origenManualLon != null
+    val mostrarGps = !origenManual && ubicacion.hasFix && ubicacion.permissionGranted
+    val mostrarOrigen = origenManual || mostrarGps
+    val hayOrigen = origenManual || ubicacion.hasUsableFix
+    val marcadorLat = if (origenManual) origenManualLat!! else ubicacion.lat ?: 0.0
+    val marcadorLon = if (origenManual) origenManualLon!! else ubicacion.lon ?: 0.0
+    val refugiosMapa = remember(
+        refugios, origenManualLat, origenManualLon, ubicacion.lat, ubicacion.lon, ubicacion.hasUsableFix,
+    ) {
+        if (origenManual) {
+            ShelterLocator.ordenar(marcadorLat, marcadorLon, refugios.map { it.refugio })
+        } else {
+            ordenarRefugiosMapa(refugios, ubicacion)
+        }
     }
 
     LaunchedEffect(estado) { estado.iniciar() }
 
     var seleccionManualId by rememberSaveable { mutableStateOf<String?>(null) }
-    val seleccionado = seleccionarRefugioMapa(refugiosMapa, seleccionManualId, ubicacion)
+    var modoElegir by rememberSaveable { mutableStateOf(false) }
+    val seleccionado = if (origenManual) {
+        ShelterLocator.seleccionar(refugiosMapa, seleccionManualId)
+    } else {
+        seleccionarRefugioMapa(refugiosMapa, seleccionManualId, ubicacion)
+    }
     val seleccionadoId = seleccionado?.refugio?.id
     var fichaAbierta by remember { mutableStateOf(false) }
 
@@ -161,7 +181,18 @@ fun MapScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                if (origenManual) {
+                    Text(
+                        text = "Posición elegida en el mapa",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CarmenPrimary,
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.6f, %.6f", marcadorLat, marcadorLon),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CarmenTextDim,
+                    )
+                } else Text(
                     text = ubicacion.statusMessage,
                     style = MaterialTheme.typography.labelSmall,
                     color = CarmenTextDim,
@@ -176,7 +207,7 @@ fun MapScreen(
                         color = CarmenTextDim,
                     )
                 }
-                Text(
+                if (!origenManual) Text(
                     text = "GPS: ${estadoProveedor(ubicacion.gpsEnabled)} · " +
                         "Red: ${estadoProveedor(ubicacion.networkEnabled)}" +
                         if (ubicacion.permissionGranted && !ubicacion.precisePermissionGranted) {
@@ -196,22 +227,45 @@ fun MapScreen(
                     )
                 }
             }
-            if (!ubicacion.permissionGranted || !ubicacion.precisePermissionGranted) {
-                Column {
-                    TextButton(onClick = onSolicitarUbicacion) {
-                        Text(if (ubicacion.permissionGranted) "Mejorar precisión" else "Permitir ubicación")
+            if (origenManual) {
+                TextButton(onClick = onUsarGps) { Text("Usar GPS") }
+            } else {
+                if (!ubicacion.permissionGranted || !ubicacion.precisePermissionGranted) {
+                    Column {
+                        TextButton(onClick = onSolicitarUbicacion) {
+                            Text(if (ubicacion.permissionGranted) "Mejorar precisión" else "Usar GPS")
+                        }
+                        TextButton(onClick = {
+                            context.startActivity(Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                "package:${context.packageName}".toUri(),
+                            ))
+                        }) { Text("Permisos app") }
                     }
-                    TextButton(onClick = {
-                        context.startActivity(Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            "package:${context.packageName}".toUri(),
-                        ))
-                    }) { Text("Permisos app") }
                 }
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }) { Text("Ajustes GPS") }
             }
-            TextButton(onClick = {
-                context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-            }) { Text("Ajustes GPS") }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(onClick = { modoElegir = !modoElegir }) {
+                Text(if (modoElegir) "Cancelar" else if (origenManual) "Cambiar mi punto" else "Elegir mi punto")
+            }
+            Text(
+                text = if (modoElegir) {
+                    "Toca el mapa donde estás."
+                } else if (!hayOrigen) {
+                    "Marca dónde estás para ver el refugio más cercano."
+                } else "",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (modoElegir) CarmenPrimary else CarmenTextDim,
+                modifier = Modifier.padding(start = 10.dp),
+            )
         }
 
         if (mapa == null) {
@@ -252,7 +306,7 @@ fun MapScreen(
         }
 
         // Derivado del fix, sin depender de reiniciar efectos o callbacks de gestos.
-        val centro = centroMapa(ubicacion, seguirGps, centroLat, centroLon, mapa.meta)
+        val centro = centroMapa(ubicacion, seguirGps && !origenManual, centroLat, centroLon, mapa.meta)
         MapaCanvas(
             mapa = mapa,
             refugios = refugiosMapa,
@@ -260,10 +314,17 @@ fun MapScreen(
             coloniaActualId = coloniaActualId,
             origenLat = marcadorLat,
             origenLon = marcadorLon,
-            mostrarUbicacion = mostrarGps,
-            ubicacionActual = ubicacion.hasUsableFix,
+            mostrarUbicacion = mostrarOrigen,
+            ubicacionActual = hayOrigen,
             precisionM = if (mostrarGps) ubicacion.accuracyM else null,
-            dibujarDireccion = ubicacion.hasUsableFix,
+            dibujarDireccion = hayOrigen,
+            modoElegir = modoElegir,
+            onElegirPunto = { lat, lon ->
+                onElegirOrigen(lat, lon)
+                seleccionManualId = null
+                seguirGps = false
+                modoElegir = false
+            },
             centroLat = centro.first,
             centroLon = centro.second,
             heading = heading,
@@ -282,8 +343,11 @@ fun MapScreen(
                 panY = (panY + desplazamiento.y).coerceIn(-1600f, 1600f)
             },
             onRecenter = {
-                seguirGps = true
-                if (mostrarGps) {
+                seguirGps = !origenManual
+                if (origenManual) {
+                    centroLat = marcadorLat
+                    centroLon = marcadorLon
+                } else if (mostrarGps) {
                     centroLat = marcadorLat
                     centroLon = marcadorLon
                 }
@@ -331,8 +395,9 @@ fun MapScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     SectionLabel(when {
                         seleccionManualId != null -> "Consulta manual"
+                        origenManual -> "Más cercano · tu punto elegido"
                         ubicacion.hasUsableFix -> "Más cercano · ubicación del dispositivo"
-                        else -> "Sin ubicación actual · selecciona un refugio"
+                        else -> "Sin ubicación · elige tu punto o activa el GPS"
                     })
                     Text(
                         text = seleccionado?.refugio?.nombre
@@ -341,7 +406,7 @@ fun MapScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (seleccionado != null && ubicacion.hasUsableFix) {
+                    if (seleccionado != null && hayOrigen) {
                         Text(
                             text = "${GeoUtils.formatDistance(seleccionado.distanciaM)} en línea recta",
                             style = MaterialTheme.typography.labelLarge,
@@ -385,7 +450,7 @@ fun MapScreen(
             onDismissRequest = { fichaAbierta = false },
             title = { Text("Refugio") },
             text = {
-                if (ubicacion.hasUsableFix) ShelterDetailCard(seleccionado)
+                if (hayOrigen) ShelterDetailCard(seleccionado)
                 else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val refugio = seleccionado.refugio
                     Text(refugio.nombre, style = MaterialTheme.typography.titleMedium)
@@ -418,6 +483,8 @@ private fun MapaCanvas(
     ubicacionActual: Boolean,
     precisionM: Float?,
     dibujarDireccion: Boolean,
+    modoElegir: Boolean,
+    onElegirPunto: (Double, Double) -> Unit,
     centroLat: Double,
     centroLon: Double,
     heading: Float?,
@@ -447,6 +514,8 @@ private fun MapaCanvas(
     val zoomCallback by rememberUpdatedState(onZoom)
     val panCallback by rememberUpdatedState(onPan)
     val selectCallback by rememberUpdatedState(onSelect)
+    val modoElegirActual by rememberUpdatedState(modoElegir)
+    val elegirPuntoCallback by rememberUpdatedState(onElegirPunto)
     val refugiosActuales by rememberUpdatedState(refugios)
     val etiquetaPaint = remember {
         Paint().apply {
@@ -496,6 +565,11 @@ private fun MapaCanvas(
                                 centroLat = centroLatActual,
                                 centroLon = centroLonActual,
                             )
+                            if (modoElegirActual) {
+                                val (lat, lon) = proyeccion.geografica(inicio)
+                                elegirPuntoCallback(lat, lon)
+                                return@awaitEachGesture
+                            }
                             val golpe = refugiosActuales
                                 .map { it to proyeccion.pantalla(it.refugio.lat, it.refugio.lon) }
                                 .minByOrNull { (_, punto) -> (punto - inicio).getDistance() }
@@ -759,7 +833,7 @@ private fun MapaCanvas(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = if (mostrarUbicacion) "Última ubicación · no actual" else "Sin ubicación del dispositivo",
+                    text = if (mostrarUbicacion) "Última ubicación · no actual" else "Sin ubicación · toca Elegir mi punto",
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
                     color = CarmenWarning,
                     fontSize = 9.sp,
@@ -911,23 +985,21 @@ private fun EstadoOfflineCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                SectionLabel("Datos sin conexión")
+                SectionLabel("Mapa sin conexión")
                 Text(
                     text = estado.mensaje ?: when {
                         estado.descargando -> "Descargando mapa…"
                         estado.consultando -> "Consultando datos en línea…"
-                        estado.hayDescarga -> "Listo para usar sin conexión."
-                        else -> "Preparación offline requerida al inicio de la app."
+                        estado.hayDescarga -> "Mapa actualizado y guardado. Funciona sin conexión."
+                        else -> "El mapa viene incluido en la app y funciona sin conexión."
                     },
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
                     color = CarmenTextDim,
                 )
             }
             val ocupado = estado.descargando || estado.consultando
-            if (estado.hayDescarga) {
-                TextButton(onClick = onActualizar, enabled = !ocupado && hayInternet) {
-                    Text("Actualizar")
-                }
+            TextButton(onClick = onActualizar, enabled = !ocupado && hayInternet) {
+                Text("Actualizar")
             }
         }
     }
@@ -1058,6 +1130,15 @@ internal class ProyeccionMapa(
         (((centroLon - meta.minLon) / (meta.maxLon - meta.minLon)) * aspectX).toFloat() * escala + pan.x
     val origenY: Float = height / 2f -
         ((meta.maxLat - centroLat) / (meta.maxLat - meta.minLat)).toFloat() * escala + pan.y
+
+    /** Inversa de [pantalla]: convierte un punto de la pantalla a (lat, lon). */
+    fun geografica(punto: Offset): Pair<Double, Double> {
+        val x = (punto.x - origenX) / escala / aspectX
+        val y = (punto.y - origenY) / escala
+        val lon = meta.minLon + x * (meta.maxLon - meta.minLon)
+        val lat = meta.maxLat - y * (meta.maxLat - meta.minLat)
+        return lat.coerceIn(-90.0, 90.0) to lon.coerceIn(-180.0, 180.0)
+    }
 
     fun pantalla(lat: Double, lon: Double): Offset {
         val x = ((lon - meta.minLon) / (meta.maxLon - meta.minLon)) * aspectX

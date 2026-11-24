@@ -22,9 +22,9 @@ import org.json.JSONException
 
 /**
  * Estado compartido entre visitas; sus operaciones se invocan desde el hilo de UI.
- * Carga el respaldo local y prepara obligatoriamente una copia offline al disponer
- * de internet. La preparación pertenece a CarmenApp, no a la pantalla del mapa:
- * navegar no interrumpe el guardado. Toda consulta remota se persiste antes de usarla.
+ * Carga el mapa local (copia guardada o el incluido en la app, que ya funciona
+ * sin conexión). Descargar/Actualizar es opcional y toda consulta remota se
+ * persiste antes de usarla. `prepararOffline` ya no se invoca desde la UI.
  */
 @Stable
 class MapaEstado internal constructor(
