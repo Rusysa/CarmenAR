@@ -1,18 +1,23 @@
 package mx.unacar.carmenaar.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -30,13 +35,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import mx.unacar.carmenaar.ui.instruccionDeGiro
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.google.ar.core.Anchor
 import com.google.ar.core.Config
 import com.google.ar.core.Plane
@@ -224,6 +235,18 @@ fun ArScreen(
             colors = ButtonDefaults.buttonColors(containerColor = HudBackground, contentColor = Color.White),
         ) { Text("Volver") }
 
+        if (cercano != null && errorSesion == null) {
+            FlechaRefugioOverlay(
+                cercano = cercano,
+                heading = heading,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 88.dp, end = 12.dp)
+                    .fillMaxWidth(),
+            )
+        }
+
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter)
                 .navigationBarsPadding().padding(12.dp).fillMaxWidth()
@@ -320,4 +343,74 @@ private fun trackingMensaje(motivo: TrackingFailureReason?): String = when (moti
     TrackingFailureReason.BAD_STATE -> "ARCore necesita recuperar el seguimiento. Reabre la vista si persiste."
     TrackingFailureReason.CAMERA_UNAVAILABLE -> "La cámara está ocupada. Cierra otras aplicaciones que la usen."
     else -> "Mueve lentamente el teléfono con buena luz para que ARCore reconozca el entorno."
+}
+
+@Composable
+private fun FlechaRefugioOverlay(
+    cercano: RefugioCercano,
+    heading: Float?,
+    modifier: Modifier = Modifier,
+) {
+    val relativo = remember(cercano.rumboGrados, heading) {
+        if (heading != null && heading.isFinite()) {
+            GeoUtils.relativeBearing(cercano.rumboGrados, heading.toDouble()).toFloat()
+        } else 0f
+    }
+    val esDeFrente = abs(relativo) <= 15f
+    val colorFlecha = if (esDeFrente) Color(0xFF00FF66) else Color(0xFFFFD700)
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xEC101820),
+        border = BorderStroke(1.5.dp, colorFlecha.copy(alpha = 0.8f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(Color(0xFF1E293B), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .graphicsLayer { rotationZ = relativo },
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val path = Path().apply {
+                        moveTo(w / 2f, 0f)
+                        lineTo(w * 0.85f, h * 0.70f)
+                        lineTo(w * 0.55f, h * 0.55f)
+                        lineTo(w * 0.55f, h)
+                        lineTo(w * 0.45f, h)
+                        lineTo(w * 0.45f, h * 0.55f)
+                        lineTo(w * 0.15f, h * 0.70f)
+                        close()
+                    }
+                    drawPath(path, color = colorFlecha)
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    text = "Refugio: ${cercano.refugio.nombre}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${GeoUtils.formatDistance(cercano.distanciaM)} · ${instruccionDeGiro(cercano.rumboGrados, heading)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorFlecha,
+                )
+            }
+        }
+    }
 }
