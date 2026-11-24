@@ -111,7 +111,7 @@ fun ShelterDetailCard(item: RefugioCercano, modifier: Modifier = Modifier) {
             Text(item.refugio.nombre, style = MaterialTheme.typography.titleLarge)
             Text(item.refugio.direccion, style = MaterialTheme.typography.bodyMedium, color = CarmenTextDim)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusPill(text = item.refugio.tipo, color = Color(0xFF9CC9FF), filled = false)
+                StatusPill(text = item.refugio.tipo, color = CarmenPrimary, filled = false)
                 StatusPill(
                     text = "Cap. ${item.refugio.capacidad}",
                     color = CarmenTextDim,

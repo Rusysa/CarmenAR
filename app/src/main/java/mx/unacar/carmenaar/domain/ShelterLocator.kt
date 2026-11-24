@@ -35,6 +35,13 @@ object ShelterLocator {
         }
         .sortedBy { it.distanciaM }
 
+    /** Una selección nula sigue al primero de la lista ordenada con cada nuevo fix GPS. */
+    fun seleccionar(
+        ordenados: List<RefugioCercano>,
+        seleccionManualId: String?,
+    ): RefugioCercano? = ordenados.firstOrNull { it.refugio.id == seleccionManualId }
+        ?: ordenados.firstOrNull()
+
     fun masCercano(
         latitud: Double,
         longitud: Double,

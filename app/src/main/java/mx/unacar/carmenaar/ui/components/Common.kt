@@ -32,7 +32,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import mx.unacar.carmenaar.ui.theme.CarmenAccent
 import mx.unacar.carmenaar.ui.theme.CarmenOutline
+import mx.unacar.carmenaar.ui.theme.CarmenPrimary
 import mx.unacar.carmenaar.ui.theme.CarmenSurface
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
 import kotlin.math.cos
@@ -194,7 +196,7 @@ fun BearingDial(
                 drawPath(arrow, color = color)
             }
         }
-        drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 2.5.dp.toPx(), center = center)
+        drawCircle(color = color, radius = 2.5.dp.toPx(), center = center)
     }
 }
 
@@ -226,13 +228,14 @@ fun BearingArrow(
     }
 }
 
-/** Insignia de operacion sin conexion. */
+/** Insignia del estado de conexion: datos en linea u operacion sin conexion. */
 @Composable
-fun OfflineBadge(modifier: Modifier = Modifier) {
+fun ConexionBadge(enLinea: Boolean, modifier: Modifier = Modifier) {
+    val color = if (enLinea) CarmenPrimary else CarmenAccent
     Row(
         modifier = modifier
-            .background(Color(0xFF3DD68C).copy(alpha = 0.12f), CircleShape)
-            .border(1.dp, Color(0xFF3DD68C).copy(alpha = 0.4f), CircleShape)
+            .background(color.copy(alpha = 0.12f), CircleShape)
+            .border(1.dp, color.copy(alpha = 0.4f), CircleShape)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -240,12 +243,12 @@ fun OfflineBadge(modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .size(6.dp)
-                .background(Color(0xFF3DD68C), CircleShape),
+                .background(color, CircleShape),
         )
         Text(
-            text = "OFFLINE",
+            text = if (enLinea) "EN LÍNEA" else "OFFLINE",
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF3DD68C),
+            color = color,
             fontWeight = FontWeight.Bold,
         )
     }

@@ -56,7 +56,7 @@ fun AboutScreen(
                     Text(
                         text = dataset.meta.advertencia,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFFFB4B4),
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
@@ -68,9 +68,10 @@ fun AboutScreen(
                     Text(
                         text = "CarmenAR proyecta sobre la camara un volumen azul con la altura " +
                             "estimada del agua y una ruta direccional hacia el refugio temporal mas " +
-                            "cercano. Incluye un mapa vectorial offline con calles, costa y refugios " +
-                            "georreferenciados. Toda la informacion viaja dentro del APK: no se " +
-                            "consulta ningun servidor y no se requiere internet.",
+                            "cercano. Incluye un mapa vectorial con calles, costa y refugios (en linea o descargado) " +
+                            "georreferenciados. Con permiso de ubicación y GPS/red activos, el refugio " +
+                            "más cercano se recalcula al recibir posiciones válidas. Sin ubicación válida " +
+                            "en cobertura se muestra una demo desde la colonia, no tu posición actual.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -94,10 +95,15 @@ fun AboutScreen(
 
             CarmenCard {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    SectionLabel("Calculo de ruta")
+                    SectionLabel("Selección automática del refugio")
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "La distancia al refugio se calcula con la formula de Haversine y el " +
+                        text = "Se comparan los refugios del catálogo local con tu posición GPS/red y " +
+                            "se elige el de menor distancia en línea recta. No es una búsqueda de " +
+                            "refugios nuevos ni confirma que estén habilitados. Funciona sin internet " +
+                            "si el dispositivo obtiene ubicación. En mapa y radar, Automático vuelve " +
+                            "al más cercano tras consultar otro marcador.\n\n" +
+                            "La distancia al refugio se calcula con la formula de Haversine y el " +
                             "rumbo inicial con trigonometria esferica. La brujula usa el sensor de " +
                             "rotacion del telefono y se corrige con la declinacion magnetica local " +
                             "(-1 grado). El tiempo de caminata se estima a 72 metros por minuto.",
@@ -115,13 +121,21 @@ fun AboutScreen(
                         text = "\u00A9 OpenStreetMap contributors\n\n" +
                             "El mapa de calles, costa y cuerpos de agua es un extracto simplificado " +
                             "de OpenStreetMap distribuido bajo la licencia Open Database License " +
-                            "(ODbL 1.0). Se descargo una sola vez el 23 de noviembre de 2026 y viaja " +
-                            "dentro del APK; la app no descarga teselas ni consulta servidores en " +
-                            "tiempo de ejecucion.\n\n" +
+                            "(ODbL 1.0). Se consulta por HTTPS a Overpass API y se dibuja localmente " +
+                            "con Canvas, sin teselas ni SDK de Google Maps. Si falla la red, se usa " +
+                            "el mapa descargado o el incluido en el APK.\n\n" +
                             "El extracto cubre aproximadamente 18.610-18.690 N y 91.880-91.740 O. " +
                             "Los refugios se dibujan con sus coordenadas del repositorio local y no " +
                             "forman parte del mapa base de OpenStreetMap.\n\n" +
-                            "Licencia: https://www.openstreetmap.org/copyright",
+                            "Licencia: https://www.openstreetmap.org/copyright\n\n" +
+                            "Costo actual: sin tarifa por consulta ni clave de pago en esta " +
+                            "integración pública. Puede consumir datos móviles. Overpass tiene cuotas " +
+                            "y no garantiza disponibilidad; una publicación masiva requiere planificar " +
+                            "alojamiento/caché o un proveedor, que puede tener costo. Se debe mantener " +
+                            "la atribución OSM y cumplir ODbL.\n\n" +
+                            "La consulta pide una zona fija de Carmen, no envía tu ubicación GPS " +
+                            "ni imágenes de cámara a Overpass; el servidor sí recibe tu IP.\n\n" +
+                            "Política: https://dev.overpass-api.de/overpass-doc/en/preface/commons.html",
                         style = MaterialTheme.typography.bodyMedium,
                         color = CarmenTextDim,
                     )

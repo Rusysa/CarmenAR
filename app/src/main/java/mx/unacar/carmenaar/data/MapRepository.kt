@@ -1,27 +1,105 @@
 package mx.unacar.carmenaar.data
 
 import android.content.Context
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Lee el extracto vectorial `assets/mapa_carmen.json`.
- *
- * El archivo viaja dentro del APK y se dibuja con Canvas, por lo que el mapa
- * funciona sin internet ni teselas remotas. La fuente es OpenStreetMap.
- */
-class MapRepository(private val context: Context) {
+/** Origen de los datos del mapa que se esta mostrando. */
+enum class FuenteMapa { EN_LINEA, DESCARGADO, INCLUIDO }
 
-    fun load(): Result<MapaCarmen> = runCatching {
-        val raw = context.assets
-            .open(ASSET_NAME)
-            .bufferedReader(Charsets.UTF_8)
-            .use { it.readText() }
-        parse(raw)
+/** Resultado de una consulta en linea; `raw` se conserva para poder guardarlo. */
+class DescargaMapa(val mapa: MapaCarmen, val raw: String)
+
+/**
+ * Acceso al extracto vectorial del mapa.
+ *
+ * Orden de prioridad: 1) consulta en linea (Overpass / OpenStreetMap),
+ * 2) copia descargada por el usuario en `filesDir`, 3) extracto incluido en el
+ * APK (`assets/mapa_carmen.json`). El mapa se dibuja con Canvas, sin teselas.
+ */
+class MapRepository internal constructor(
+    private val filesDir: File,
+    private val leerAsset: () -> String,
+    private val descargarMapa: suspend (MapaMeta) -> String = OverpassClient::descargarMapa,
+) {
+    constructor(context: Context) : this(
+        context.filesDir,
+        { context.assets.open(ASSET_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() } },
+    )
+
+    private val archivoDescarga: File
+        get() = File(filesDir, DOWNLOAD_NAME)
+
+    /** Carga local: copia descargada si existe y es valida; si no, la incluida. */
+    fun loadLocal(): Result<Pair<MapaCarmen, FuenteMapa>> = resultadoCancelable {
+        val descargado = if (archivoDescarga.exists()) {
+            resultadoCancelable { parse(archivoDescarga.readText(Charsets.UTF_8)) }.getOrNull()
+        } else {
+            null
+        }
+        if (descargado != null) {
+            descargado to FuenteMapa.DESCARGADO
+        } else {
+            parse(leerAsset()) to FuenteMapa.INCLUIDO
+        }
+    }
+
+    fun load(): Result<MapaCarmen> = loadLocal().map { it.first }
+
+    /** La red es cancelable; lectura local y conversion se ejecutan fuera de la UI. */
+    suspend fun fetchOnline(): Result<DescargaMapa> = withContext(Dispatchers.IO) {
+        resultadoCancelable {
+            currentCoroutineContext().ensureActive()
+            val base = parse(leerAsset()).meta
+            val raw = descargarMapa(base)
+            currentCoroutineContext().ensureActive()
+            val descarga = DescargaMapa(parse(raw), raw)
+            currentCoroutineContext().ensureActive()
+            descarga
+        }
+    }
+
+    fun guardarDescarga(raw: String) {
+        val temporal = File(filesDir, "$DOWNLOAD_NAME.tmp")
+        try {
+            temporal.writeText(raw, Charsets.UTF_8)
+            // No eliminar la copia anterior si falla la escritura o el reemplazo.
+            Files.move(
+                temporal.toPath(),
+                archivoDescarga.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            temporal.delete()
+        }
+    }
+
+    fun borrarDescarga() {
+        archivoDescarga.delete()
+    }
+
+    fun hayDescarga(): Boolean = archivoDescarga.exists()
+
+    private inline fun <T> resultadoCancelable(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (cancelacion: CancellationException) {
+        throw cancelacion
+    } catch (error: Exception) {
+        Result.failure(error)
     }
 
     companion object {
         const val ASSET_NAME = "mapa_carmen.json"
+        const val DOWNLOAD_NAME = "mapa_carmen_descargado.json"
 
         fun parse(raw: String): MapaCarmen {
             val root = JSONObject(raw)

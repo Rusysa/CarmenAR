@@ -1,12 +1,19 @@
 package mx.unacar.carmenaar.sensors
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -14,85 +21,208 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import mx.unacar.carmenaar.domain.LocationFixPolicy
 
-/** Ultima posicion conocida del dispositivo (GPS o red, sin internet de la app). */
+/** Ultima posicion aceptada. Una posicion retenida puede estar caducada: consultar [isStale]. */
 data class DeviceLocation(
     val lat: Double? = null,
     val lon: Double? = null,
     val accuracyM: Float? = null,
     val provider: String? = null,
+    /** Hora civil de la muestra, solo para mostrar; nunca se usa para ordenar posiciones. */
+    val timeMillis: Long? = null,
+    val elapsedRealtimeNanos: Long? = null,
+    /** Se actualiza cada segundo mientras la app esta visible. */
+    val ageMillis: Long? = null,
+    /** null si el servicio no permite consultar el estado de GPS/red. */
+    val providersEnabled: Boolean? = null,
+    val permissionGranted: Boolean = false,
+    val isListening: Boolean = false,
 ) {
     val hasFix: Boolean get() = lat != null && lon != null
+    val isStale: Boolean
+        get() = hasFix && (ageMillis == null || ageMillis > LocationFixPolicy.MAX_FIX_AGE_MILLIS)
+
+    /** Mensaje disponible para la UI; este sensor no muestra ni solicita permisos por su cuenta. */
+    val statusMessage: String
+        get() = when {
+            !permissionGranted -> "Permite el acceso a la ubicación en los ajustes de la app."
+            providersEnabled == false -> "Activa la ubicación del dispositivo (GPS o red)."
+            !isListening -> "Ubicación en pausa o no disponible."
+            isStale -> "La última ubicación está desactualizada; buscando una nueva señal."
+            !hasFix -> "Buscando ubicación GPS o de red…"
+            else -> "Ubicación actualizada."
+        }
 }
 
 /**
- * Solicita actualizaciones de ubicacion mientras la app esta visible.
- * No usa Google Play Services: solo el `LocationManager` del sistema, lo que
- * mantiene la app funcionando sin datos moviles y sin dependencias extra.
+ * Solicita GPS/red solo mientras el lifecycle anfitrion esta STARTED (visible).
+ * Revalida permisos al volver de ajustes, aunque el argumento del llamador siga desactualizado.
+ * No usa Google Play Services ni requiere internet de la app.
  */
 @Composable
 fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): DeviceLocation {
     val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var location by remember { mutableStateOf(DeviceLocation()) }
 
-    DisposableEffect(enabled, permissionGranted) {
-        if (!enabled || !permissionGranted) return@DisposableEffect onDispose { }
-
+    DisposableEffect(context, lifecycle, enabled, permissionGranted) {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            ?: return@DisposableEffect onDispose { }
+        val handler = Handler(Looper.getMainLooper())
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        var active = false
+        var receiverRegistered = false
 
-        fun publicar(candidate: Location?) {
-            if (candidate == null) return
-            val previous = location
-            val candidateAccuracy = if (candidate.hasAccuracy()) candidate.accuracy else Float.MAX_VALUE
-            val previousAccuracy = previous.accuracyM ?: Float.MAX_VALUE
-            if (!previous.hasFix || candidateAccuracy <= previousAccuracy) {
-                location = DeviceLocation(
-                    lat = candidate.latitude,
-                    lon = candidate.longitude,
-                    accuracyM = if (candidate.hasAccuracy()) candidate.accuracy else null,
-                    provider = candidate.provider,
-                )
-            }
+        fun updateAge() {
+            val fix = location.elapsedRealtimeNanos?.let { LocationFixPolicy.Fix(it, location.accuracyM) }
+            location = location.copy(
+                ageMillis = fix?.let { LocationFixPolicy.ageMillis(it, SystemClock.elapsedRealtimeNanos()) },
+            )
         }
 
-        val listener = LocationListener { publicar(it) }
+        fun publish(candidate: Location) {
+            if (!active || !hasLocationPermission(context)) return
+            if (!candidate.latitude.isFinite() || candidate.latitude !in -90.0..90.0 ||
+                !candidate.longitude.isFinite() || candidate.longitude !in -180.0..180.0
+            ) return
+            val accuracy = candidate.accuracy.takeIf { candidate.hasAccuracy() && it.isFinite() && it >= 0f }
+            val fix = LocationFixPolicy.Fix(candidate.elapsedRealtimeNanos, accuracy)
+            val previous = location.elapsedRealtimeNanos?.let { LocationFixPolicy.Fix(it, location.accuracyM) }
+            val now = SystemClock.elapsedRealtimeNanos()
+            if (!LocationFixPolicy.shouldAccept(fix, previous, now)) return
+            location = location.copy(
+                lat = candidate.latitude,
+                lon = candidate.longitude,
+                accuracyM = accuracy,
+                provider = candidate.provider,
+                timeMillis = candidate.time,
+                elapsedRealtimeNanos = candidate.elapsedRealtimeNanos,
+                ageMillis = LocationFixPolicy.ageMillis(fix, now),
+            )
+        }
 
-        try {
-            listOf(
-                LocationManager.GPS_PROVIDER,
-                LocationManager.NETWORK_PROVIDER,
-                LocationManager.PASSIVE_PROVIDER,
-            ).forEach { provider ->
-                if (manager.isProviderEnabled(provider)) {
-                    publicar(manager.getLastKnownLocation(provider))
+        // Antes de API 30 estos callbacks son abstractos; los cambios de proveedor los atiende el receiver.
+        val listener = object : LocationListener {
+            override fun onLocationChanged(value: Location) = publish(value)
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+            @Deprecated("Callback necesario en API 26-29")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+        }
+
+        fun stopUpdates() {
+            active = false
+            try {
+                manager?.removeUpdates(listener)
+            } catch (_: SecurityException) {
+                // Puede revocarse el permiso entre la comprobacion y la baja.
+            }
+            location = location.copy(isListening = false)
+        }
+
+        fun refresh() {
+            stopUpdates()
+            updateAge()
+            val allowed = hasLocationPermission(context)
+            val states = providers.associateWith { provider ->
+                try {
+                    manager?.isProviderEnabled(provider)
+                } catch (_: SecurityException) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    false // Proveedor no instalado en este dispositivo.
                 }
             }
-
-            if (manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                manager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    2_000L,
-                    1f,
-                    listener,
-                    Looper.getMainLooper(),
-                )
+            location = location.copy(
+                permissionGranted = allowed,
+                providersEnabled = when {
+                    states.values.any { it == true } -> true
+                    states.values.any { it == null } -> null
+                    else -> false
+                },
+            )
+            if (!enabled || !allowed || manager == null ||
+                !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) return
+            active = true
+            providers.forEach { provider ->
+                if (states[provider] != true) return@forEach
+                // La lectura de cache y la suscripcion fallan de forma independiente, tambien entre proveedores.
+                try {
+                    manager.getLastKnownLocation(provider)?.let(::publish)
+                } catch (_: SecurityException) {
+                    // GPS puede requerir permiso preciso aunque red siga disponible con aproximado.
+                } catch (_: IllegalArgumentException) {
+                    // El proveedor pudo desaparecer o cambiar de configuracion.
+                }
+                try {
+                    manager.requestLocationUpdates(
+                        provider,
+                        if (provider == LocationManager.GPS_PROVIDER) 2_000L else 5_000L,
+                        0f,
+                        listener,
+                        Looper.getMainLooper(),
+                    )
+                    location = location.copy(isListening = true)
+                } catch (_: SecurityException) {
+                    // Un fallo de GPS no debe impedir intentar la red.
+                } catch (_: IllegalArgumentException) {
+                    // Continuar con el siguiente proveedor si este no esta disponible.
+                }
             }
-            if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                manager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
-                    5_000L,
-                    5f,
-                    listener,
-                    Looper.getMainLooper(),
-                )
-            }
-        } catch (security: SecurityException) {
-            // El permiso pudo revocarse en ajustes mientras la app estaba abierta.
         }
 
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) = refresh()
+        }
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+                if (hasLocationPermission(context) != location.permissionGranted) refresh() else updateAge()
+                handler.postDelayed(this, 1_000L)
+            }
+        }
+
+        fun startForeground() {
+            if (!receiverRegistered && enabled) {
+                val filter = IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION)
+                if (Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    context.registerReceiver(receiver, filter)
+                }
+                receiverRegistered = true
+            }
+            refresh()
+            handler.removeCallbacks(ticker)
+            handler.postDelayed(ticker, 1_000L)
+        }
+
+        fun stopForeground() {
+            handler.removeCallbacks(ticker)
+            if (receiverRegistered) {
+                context.unregisterReceiver(receiver)
+                receiverRegistered = false
+            }
+            stopUpdates()
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> startForeground()
+                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> stopForeground()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startForeground() else refresh()
+
         onDispose {
-            runCatching { manager.removeUpdates(listener) }
+            lifecycle.removeObserver(observer)
+            stopForeground()
         }
     }
 

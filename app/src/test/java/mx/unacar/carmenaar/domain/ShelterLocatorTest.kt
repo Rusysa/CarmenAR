@@ -43,6 +43,34 @@ class ShelterLocatorTest {
     }
 
     @Test
+    fun `seleccion automatica cambia con la posicion GPS`() {
+        val antes = ShelterLocator.ordenar(18.6511, -91.8034, refugios)
+        val despues = ShelterLocator.ordenar(18.6800, -91.8034, refugios)
+        assertEquals("cerca", ShelterLocator.seleccionar(antes, null)?.refugio?.id)
+        assertEquals("lejos", ShelterLocator.seleccionar(despues, null)?.refugio?.id)
+        assertEquals(0.0, ShelterLocator.seleccionar(despues, null)!!.distanciaM, 0.001)
+    }
+
+    @Test
+    fun `consulta manual se mantiene pero automatico vuelve al mas cercano`() {
+        val ordenados = ShelterLocator.ordenar(18.6800, -91.8034, refugios)
+        assertEquals("cerca", ShelterLocator.seleccionar(ordenados, "cerca")?.refugio?.id)
+        assertEquals("lejos", ShelterLocator.seleccionar(ordenados, null)?.refugio?.id)
+    }
+
+    @Test
+    fun `seleccion eliminada vuelve al mas cercano disponible`() {
+        val ordenados = ShelterLocator.ordenar(18.6511, -91.8034, refugios)
+        assertEquals("cerca", ShelterLocator.seleccionar(ordenados, "ya_no_existe")?.refugio?.id)
+    }
+
+    @Test
+    fun `seleccion espera datos si todavia no hay refugios`() {
+        assertNull(ShelterLocator.seleccionar(emptyList(), null))
+        assertNull(ShelterLocator.seleccionar(emptyList(), "cerca"))
+    }
+
+    @Test
     fun `sin refugios devuelve null`() {
         assertNull(ShelterLocator.masCercano(18.6511, -91.8034, emptyList()))
     }

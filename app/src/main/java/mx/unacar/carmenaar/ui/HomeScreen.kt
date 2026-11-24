@@ -48,12 +48,14 @@ import mx.unacar.carmenaar.domain.RefugioCercano
 import mx.unacar.carmenaar.sensors.DeviceLocation
 import mx.unacar.carmenaar.ui.components.BearingDial
 import mx.unacar.carmenaar.ui.components.CarmenCard
-import mx.unacar.carmenaar.ui.components.OfflineBadge
+import mx.unacar.carmenaar.ui.components.ConexionBadge
 import mx.unacar.carmenaar.ui.components.SectionLabel
 import mx.unacar.carmenaar.ui.components.StatusPill
 import mx.unacar.carmenaar.ui.theme.CarmenAccent
 import mx.unacar.carmenaar.ui.theme.CarmenPrimary
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
+import mx.unacar.carmenaar.ui.theme.CarmenWarning
+import mx.unacar.carmenaar.ui.theme.ModoTema
 import mx.unacar.carmenaar.ui.theme.riesgoColor
 import mx.unacar.carmenaar.ui.theme.riesgoContainer
 
@@ -77,8 +79,12 @@ fun HomeScreen(
     onAbrirRadar: () -> Unit,
     onAbrirRefugios: () -> Unit,
     onAbrirAcerca: () -> Unit,
+    enLinea: Boolean,
+    modoTema: ModoTema,
+    onModoTemaChange: (ModoTema) -> Unit,
 ) {
     val color = riesgoColor(riesgo.nivel)
+    val textoPrincipal = MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier = Modifier
@@ -103,7 +109,7 @@ fun HomeScreen(
                     color = CarmenTextDim,
                 )
             }
-            OfflineBadge()
+            ConexionBadge(enLinea = enLinea)
         }
 
         Spacer(Modifier.height(18.dp))
@@ -119,7 +125,7 @@ fun HomeScreen(
                     Spacer(Modifier.weight(1f))
                     StatusPill(
                         text = "Simulacion",
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = CarmenTextDim,
                         filled = false,
                     )
                 }
@@ -143,17 +149,17 @@ fun HomeScreen(
                 Text(
                     text = riesgo.titulo,
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
+                    color = textoPrincipal,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "${colonia.nombre} · ${riesgo.detalle}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.75f),
+                    color = textoPrincipal.copy(alpha = 0.75f),
                 )
 
                 Spacer(Modifier.height(16.dp))
-                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.height(14.dp))
 
                 SectionLabel("Escenario precargado")
@@ -170,8 +176,8 @@ fun HomeScreen(
                             onClick = { onEscenarioChange(item.id) },
                             label = { Text(item.nombre) },
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = Color.White.copy(alpha = 0.04f),
-                                labelColor = Color.White.copy(alpha = 0.72f),
+                                containerColor = Color.Transparent,
+                                labelColor = textoPrincipal.copy(alpha = 0.72f),
                                 selectedContainerColor = color.copy(alpha = 0.24f),
                                 selectedLabelColor = color,
                             ),
@@ -191,7 +197,7 @@ fun HomeScreen(
                     Text(
                         text = riesgo.recomendacion,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.9f),
+                        color = textoPrincipal.copy(alpha = 0.9f),
                     )
                 }
             }
@@ -217,7 +223,7 @@ fun HomeScreen(
                             usandoOrigenColonia -> "DEMO"
                             else -> "GPS"
                         },
-                        color = if (usandoOrigenColonia) Color(0xFFFFD166) else CarmenAccent,
+                        color = if (usandoOrigenColonia) CarmenWarning else CarmenAccent,
                         filled = false,
                     )
                 }
@@ -227,6 +233,7 @@ fun HomeScreen(
                         fueraDeArea -> "Tu GPS esta fuera de Ciudad del Carmen. " +
                             "La ruta se calcula desde el centro de la colonia seleccionada."
                         !permisoUbicacion -> "Sin permiso de ubicacion. Puedes elegir la colonia manualmente."
+                        ubicacion.isStale || ubicacion.providersEnabled == false -> ubicacion.statusMessage
                         ubicacion.hasFix -> "Precision ±${ubicacion.accuracyM?.toInt() ?: 0} m · ${ubicacion.provider ?: "sensor"}"
                         else -> "Buscando senal GPS. Mientras tanto se usa el centro de la colonia."
                     },
@@ -290,7 +297,11 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        SectionLabel("Refugio mas cercano")
+                        SectionLabel(if (usandoOrigenColonia) {
+                            "Más cercano · demo desde colonia"
+                        } else {
+                            "Más cercano a tu ubicación"
+                        })
                         Text(
                             text = cercano.refugio.nombre,
                             style = MaterialTheme.typography.titleMedium,
@@ -304,7 +315,11 @@ fun HomeScreen(
                             color = CarmenAccent,
                         )
                         Text(
-                            text = instruccionDeGiro(cercano.rumboGrados, heading),
+                            text = if (usandoOrigenColonia) {
+                                "Sin posición GPS válida en cobertura; referencia de demostración."
+                            } else {
+                                "Selección automática · " + instruccionDeGiro(cercano.rumboGrados, heading)
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = CarmenTextDim,
                         )
@@ -324,7 +339,7 @@ fun HomeScreen(
             shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = CarmenPrimary,
-                contentColor = Color(0xFF00131D),
+                contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
         ) {
             Text(
@@ -379,10 +394,23 @@ fun HomeScreen(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Datos precargados en el dispositivo. Funciona sin internet ni senal celular.",
+            text = "Consulta datos en linea cuando hay internet. Descarga el mapa desde la " +
+                "pantalla de mapa para usarlo sin conexion.",
             style = MaterialTheme.typography.labelSmall,
             color = CarmenTextDim,
         )
+        Spacer(Modifier.height(10.dp))
+        SectionLabel("Apariencia")
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModoTema.entries.forEach { modo ->
+                FilterChip(
+                    selected = modo == modoTema,
+                    onClick = { onModoTemaChange(modo) },
+                    label = { Text(modo.etiqueta) },
+                )
+            }
+        }
         TextButton(onClick = onAbrirAcerca) {
             Text("Metodologia y aviso importante")
         }

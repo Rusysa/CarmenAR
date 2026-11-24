@@ -30,6 +30,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import mx.unacar.carmenaar.data.CarmenDataset
 import mx.unacar.carmenaar.data.DatasetRepository
+import mx.unacar.carmenaar.data.MapRepository
+import mx.unacar.carmenaar.sensors.rememberOnline
+import mx.unacar.carmenaar.ui.theme.ModoTema
 import mx.unacar.carmenaar.domain.CarmenCoverage
 import mx.unacar.carmenaar.domain.GeoUtils
 import mx.unacar.carmenaar.domain.RiskEngine
@@ -50,13 +53,16 @@ private enum class Pantalla {
 }
 
 @Composable
-fun CarmenAppRoot() {
+fun CarmenAppRoot(
+    modoTema: ModoTema,
+    onModoTemaChange: (ModoTema) -> Unit,
+) {
     val context = LocalContext.current
     val resultado = remember { DatasetRepository(context).load() }
 
     resultado.fold(
         onSuccess = { dataset ->
-            CarmenApp(dataset)
+            CarmenApp(dataset, modoTema, onModoTemaChange)
         },
         onFailure = { error ->
             ErrorScreen(
@@ -68,8 +74,14 @@ fun CarmenAppRoot() {
 }
 
 @Composable
-private fun CarmenApp(dataset: CarmenDataset) {
+private fun CarmenApp(
+    dataset: CarmenDataset,
+    modoTema: ModoTema,
+    onModoTemaChange: (ModoTema) -> Unit,
+) {
     val context = LocalContext.current
+    val mapaEstado = remember { MapaEstado(MapRepository(context)) }
+    val enLinea = rememberOnline()
 
     var pantalla by rememberSaveable { mutableStateOf(Pantalla.INICIO.name) }
     var escenarioId by rememberSaveable {
@@ -119,17 +131,22 @@ private fun CarmenApp(dataset: CarmenDataset) {
     }
 
     fun intentarAbrirAr() {
-        val disponibilidad = runCatching {
-            com.google.ar.core.ArCoreApk.getInstance().checkAvailability(context)
-        }.getOrDefault(com.google.ar.core.ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE)
-
-        when {
-            !disponibilidad.isSupported -> arAviso =
-                "Este dispositivo no tiene ARCore instalado o no es compatible. " +
-                    "La vista de realidad aumentada no esta disponible; usa la brujula " +
-                    "y el radar 2D, que funcionan sin camara."
-            !permisoCamara -> lanzadorCamara.launch(android.Manifest.permission.CAMERA)
-            else -> pantalla = Pantalla.AR.name
+        // La comprobación síncrona puede devolver UNKNOWN_CHECKING y rechazar
+        // por error un teléfono compatible en su primer intento.
+        com.google.ar.core.ArCoreApk.getInstance().checkAvailabilityAsync(context) { disponibilidad ->
+            when {
+                disponibilidad.isSupported -> {
+                    permisoCamara = context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (permisoCamara) pantalla = Pantalla.AR.name
+                    else lanzadorCamara.launch(android.Manifest.permission.CAMERA)
+                    // SceneView solicita instalar/actualizar ARCore cuando hace falta.
+                }
+                disponibilidad.isUnknown -> arAviso =
+                    "No se pudo comprobar ARCore. Revisa tu conexión y vuelve a intentar."
+                else -> arAviso =
+                    "Este dispositivo no es compatible con ARCore. Puedes usar el mapa y la brújula."
+            }
         }
     }
 
@@ -162,9 +179,10 @@ private fun CarmenApp(dataset: CarmenDataset) {
     // Fuera del area de cobertura (emulador o viaje): se navega desde la colonia.
     val fueraDeArea = ubicacion.lat != null && ubicacion.lon != null &&
         !CarmenCoverage.dentroDelArea(ubicacion.lat, ubicacion.lon)
-    val usandoOrigenColonia = !ubicacion.hasFix || fueraDeArea
-    val origenLat = if (fueraDeArea) colonia.lat else (ubicacion.lat ?: colonia.lat)
-    val origenLon = if (fueraDeArea) colonia.lon else (ubicacion.lon ?: colonia.lon)
+    val usandoOrigenColonia = !ubicacion.hasFix || ubicacion.isStale ||
+        !ubicacion.permissionGranted || ubicacion.providersEnabled == false || fueraDeArea
+    val origenLat = if (usandoOrigenColonia) colonia.lat else ubicacion.lat!!
+    val origenLon = if (usandoOrigenColonia) colonia.lon else ubicacion.lon!!
 
     val riesgo = remember(escenario, colonia) {
         RiskEngine.evaluar(escenario, colonia)
@@ -184,6 +202,7 @@ private fun CarmenApp(dataset: CarmenDataset) {
             riesgo = riesgo,
             cercano = cercano,
             heading = heading,
+            origenEsReal = !usandoOrigenColonia,
             onBack = { pantalla = Pantalla.INICIO.name },
         )
 
@@ -204,7 +223,7 @@ private fun CarmenApp(dataset: CarmenDataset) {
                     fueraDeArea = fueraDeArea,
                     heading = heading,
                     cercano = cercano,
-                    permisoUbicacion = permisoUbicacion,
+                    permisoUbicacion = ubicacion.permissionGranted,
                     onSolicitarUbicacion = {
                         lanzadorPermisos.launch(
                             arrayOf(
@@ -220,6 +239,9 @@ private fun CarmenApp(dataset: CarmenDataset) {
                     onAbrirRadar = { pantalla = Pantalla.RADAR.name },
                     onAbrirRefugios = { pantalla = Pantalla.REFUGIOS.name },
                     onAbrirAcerca = { pantalla = Pantalla.ACERCA.name },
+                    enLinea = enLinea,
+                    modoTema = modoTema,
+                    onModoTemaChange = onModoTemaChange,
                 )
 
                 Pantalla.MAPA -> MapScreen(
@@ -230,6 +252,14 @@ private fun CarmenApp(dataset: CarmenDataset) {
                     origenLon = origenLon,
                     origenEsReal = !usandoOrigenColonia,
                     heading = heading,
+                    estado = mapaEstado,
+                    ubicacion = ubicacion,
+                    onSolicitarUbicacion = {
+                        lanzadorPermisos.launch(arrayOf(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ))
+                    },
                     onBack = { pantalla = Pantalla.INICIO.name },
                 )
 

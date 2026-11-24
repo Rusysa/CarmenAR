@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import mx.unacar.carmenaar.domain.ShelterLocator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +52,9 @@ import mx.unacar.carmenaar.ui.theme.CarmenBg
 import mx.unacar.carmenaar.ui.theme.CarmenOutline
 import mx.unacar.carmenaar.ui.theme.CarmenPrimary
 import mx.unacar.carmenaar.ui.theme.CarmenSurfaceHigh
+import mx.unacar.carmenaar.ui.theme.CarmenText
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
+import mx.unacar.carmenaar.ui.theme.CarmenWarning
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
@@ -62,10 +66,8 @@ fun RadarScreen(
     usandoOrigenColonia: Boolean,
     onBack: () -> Unit,
 ) {
-    var selectedId by rememberSaveable {
-        mutableStateOf(refugios.firstOrNull()?.refugio?.id)
-    }
-    val seleccionado = refugios.firstOrNull { it.refugio.id == selectedId }
+    var seleccionManualId by rememberSaveable { mutableStateOf<String?>(null) }
+    val seleccionado = ShelterLocator.seleccionar(refugios, seleccionManualId)
     val alcanceM = remember(refugios) {
         val max = refugios.maxOfOrNull { it.distanciaM } ?: 1000.0
         (ceil(max / 500.0) * 500.0).coerceAtLeast(1000.0)
@@ -102,7 +104,7 @@ fun RadarScreen(
                         Text(
                             text = "Ubicacion simulada: el radar usa el centro de la colonia seleccionada.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFFFD166),
+                            color = CarmenWarning,
                             modifier = Modifier.padding(14.dp),
                         )
                     }
@@ -115,7 +117,7 @@ fun RadarScreen(
                     heading = heading,
                     seleccionadoId = seleccionado?.refugio?.id,
                     alcanceM = alcanceM,
-                    onSelect = { selectedId = it },
+                    onSelect = { seleccionManualId = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f),
@@ -128,6 +130,17 @@ fun RadarScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = CarmenTextDim,
                 )
+            }
+
+            item {
+                SectionLabel(when {
+                    seleccionManualId != null -> "Consulta manual"
+                    usandoOrigenColonia -> "Más cercano · demo desde colonia"
+                    else -> "Más cercano · ubicación del dispositivo"
+                })
+                if (seleccionManualId != null) {
+                    TextButton(onClick = { seleccionManualId = null }) { Text("Automático") }
+                }
             }
 
             if (seleccionado != null) {
@@ -144,8 +157,8 @@ fun RadarScreen(
                 ShelterRow(
                     item = item,
                     heading = heading,
-                    selected = item.refugio.id == selectedId,
-                    onClick = { selectedId = item.refugio.id },
+                    selected = item.refugio.id == seleccionado?.refugio?.id,
+                    onClick = { seleccionManualId = item.refugio.id },
                 )
             }
 
@@ -170,6 +183,12 @@ private fun RadarCanvas(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cOutline = CarmenOutline
+    val cDim = CarmenTextDim
+    val cPrimary = CarmenPrimary
+    val cAccent = CarmenAccent
+    val cBg = CarmenBg
+    val cText = CarmenText
     val paint = remember {
         Paint().apply {
             isAntiAlias = true
@@ -207,12 +226,12 @@ private fun RadarCanvas(
         for (paso in 1..3) {
             val r = radius * paso / 3f
             drawCircle(
-                color = CarmenOutline.copy(alpha = 0.55f),
+                color = cOutline.copy(alpha = 0.55f),
                 radius = r,
                 center = center,
                 style = Stroke(width = 1.dp.toPx()),
             )
-            paint.color = CarmenTextDim.toArgb()
+            paint.color = cDim.toArgb()
             paint.textSize = 10.sp.toPx()
             paint.textAlign = Paint.Align.LEFT
             val etiqueta = GeoUtils.formatDistance(alcanceM * paso / 3.0)
@@ -226,20 +245,20 @@ private fun RadarCanvas(
 
         // Ejes cardinales
         drawLine(
-            color = CarmenOutline.copy(alpha = 0.4f),
+            color = cOutline.copy(alpha = 0.4f),
             start = Offset(center.x, center.y - radius),
             end = Offset(center.x, center.y + radius),
             strokeWidth = 1.dp.toPx(),
         )
         drawLine(
-            color = CarmenOutline.copy(alpha = 0.4f),
+            color = cOutline.copy(alpha = 0.4f),
             start = Offset(center.x - radius, center.y),
             end = Offset(center.x + radius, center.y),
             strokeWidth = 1.dp.toPx(),
         )
 
         paint.textSize = 11.sp.toPx()
-        paint.color = Color.White.copy(alpha = 0.65f).toArgb()
+        paint.color = cText.copy(alpha = 0.65f).toArgb()
         paint.textAlign = Paint.Align.CENTER
         drawContext.canvas.nativeCanvas.drawText("N", center.x, center.y - radius + 14.sp.toPx(), paint)
         drawContext.canvas.nativeCanvas.drawText("S", center.x, center.y + radius - 4.sp.toPx(), paint)
@@ -256,7 +275,7 @@ private fun RadarCanvas(
                 alcanceM,
             )
             drawLine(
-                color = CarmenPrimary.copy(alpha = 0.65f),
+                color = cPrimary.copy(alpha = 0.65f),
                 start = center,
                 end = punto,
                 strokeWidth = 2.dp.toPx(),
@@ -269,18 +288,18 @@ private fun RadarCanvas(
             val esSeleccionado = item.refugio.id == seleccionadoId
             if (esSeleccionado) {
                 drawCircle(
-                    color = CarmenPrimary.copy(alpha = 0.30f),
+                    color = cPrimary.copy(alpha = 0.30f),
                     radius = 11.dp.toPx(),
                     center = punto,
                 )
             }
             drawCircle(
-                color = if (esSeleccionado) CarmenPrimary else CarmenAccent,
+                color = if (esSeleccionado) cPrimary else cAccent,
                 radius = if (esSeleccionado) 5.5.dp.toPx() else 4.dp.toPx(),
                 center = punto,
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.75f),
+                color = cText.copy(alpha = 0.75f),
                 radius = 1.5.dp.toPx(),
                 center = punto,
             )
@@ -295,16 +314,16 @@ private fun RadarCanvas(
                 lineTo(center.x - 8.dp.toPx(), center.y + 9.dp.toPx())
                 close()
             }
-            drawPath(path, color = Color.White)
+            drawPath(path, color = cText)
         }
-        drawCircle(color = CarmenBg, radius = 2.dp.toPx(), center = center)
+        drawCircle(color = cBg, radius = 2.dp.toPx(), center = center)
 
         // Etiqueta del refugio seleccionado
         if (seleccionado != null) {
             val punto = puntoEnRadar(center, radius, seleccionado.rumboGrados, seleccionado.distanciaM, alcanceM)
             paint.textSize = 11.sp.toPx()
             paint.textAlign = Paint.Align.CENTER
-            paint.color = Color.White.toArgb()
+            paint.color = cText.toArgb()
             val nombre = seleccionado.refugio.nombre.take(22)
             val y = (punto.y - 14.dp.toPx()).coerceAtLeast(14.sp.toPx())
             drawContext.canvas.nativeCanvas.drawText(nombre, punto.x, y, paint)

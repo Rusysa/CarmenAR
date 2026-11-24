@@ -26,8 +26,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,13 +43,15 @@ import androidx.compose.ui.unit.dp
 import com.google.ar.core.Anchor
 import com.google.ar.core.Config
 import com.google.ar.core.Plane
+import com.google.ar.core.TrackingFailureReason
+import mx.unacar.carmenaar.domain.ArAlignment
+import mx.unacar.carmenaar.domain.ArHeadingCalibration
 import com.google.ar.core.TrackingState
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import io.github.sceneview.ar.ARSceneView
-import io.github.sceneview.ar.arcore.createAnchorOrNull
-import io.github.sceneview.ar.arcore.getUpdatedPlanes
+
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
 import io.github.sceneview.math.Size
@@ -78,7 +80,7 @@ private const val SEPARACION_MINIMA = 1.1f
 private const val DISTANCIA_MINIMA_BORDE = 1.3f
 
 /** Altura maxima representable del tirante. */
-private const val TIRANTE_MAX = 2.5f
+private const val TIRANTE_MAX = ArAlignment.MAX_DEPTH_METERS
 
 /** Separacion entre marcas de la regla vertical. */
 private const val PASO_REGLA = 0.25f
@@ -98,6 +100,7 @@ fun ArScreen(
     riesgo: EvaluacionRiesgo,
     cercano: RefugioCercano?,
     heading: Float?,
+    origenEsReal: Boolean,
     onBack: () -> Unit,
 ) {
     val engine = rememberEngine()
@@ -132,7 +135,15 @@ fun ArScreen(
     }
 
     var anchor by remember { mutableStateOf<Anchor?>(null) }
-    var headingAlAnclar by remember { mutableFloatStateOf(heading ?: 0f) }
+    val calibracion = remember { ArHeadingCalibration() }
+    var norteAr by remember { mutableStateOf<Float?>(null) }
+    var calibrarSolicitado by remember { mutableStateOf(true) }
+    var colocarSolicitado by remember { mutableStateOf(false) }
+    var sueloEnMira by remember { mutableStateOf(false) }
+    var tracking by remember { mutableStateOf(TrackingState.PAUSED) }
+    var falloTracking by remember { mutableStateOf<TrackingFailureReason?>(null) }
+    var errorSesion by remember { mutableStateOf<String?>(null) }
+    var puedeCalibrar by remember { mutableStateOf(false) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var tiranteManual by remember { mutableStateOf<Float?>(null) }
     var desplazamiento by remember { mutableStateOf(POSICION_CERO) }
@@ -144,7 +155,7 @@ fun ArScreen(
     }
 
     val tirante = (tiranteManual ?: riesgo.tiranteM.toFloat()).coerceIn(0f, TIRANTE_MAX)
-    val altura = tirante.coerceAtLeast(0.03f)
+    val altura = tirante
     val relativoAlRefugio = if (cercano != null && heading != null) {
         GeoUtils.relativeBearing(cercano.rumboGrados, heading.toDouble()).toFloat()
     } else {
@@ -165,8 +176,37 @@ fun ArScreen(
             cameraNode = cameraNode,
             planeRenderer = true,
             planeFindingMode = Config.PlaneFindingMode.HORIZONTAL,
-            onSessionUpdated = { _, frame ->
-                if (anchor == null) {
+            onSessionCreated = {
+                // Una sesión nueva define otro mundo local; las anclas anteriores no sirven.
+                anchor = null
+                norteAr = null
+                calibracion.reset()
+                calibrarSolicitado = true
+                colocarSolicitado = false
+                errorSesion = null
+            },
+            onSessionResumed = { errorSesion = null },
+            onSessionFailed = { error ->
+                errorSesion = "No se pudo iniciar la cámara AR: ${error.message ?: error.javaClass.simpleName}. " +
+                    "Comprueba el permiso de cámara y actualiza Servicios de Google Play para RA."
+            },
+            onTrackingFailureChanged = { falloTracking = it },
+            onSessionUpdated = { session, frame ->
+                tracking = frame.camera.trackingState
+                val ejeZ = frame.camera.pose.zAxis
+                puedeCalibrar = tracking == TrackingState.TRACKING && heading != null &&
+                    ArAlignment.canCalibrate(ejeZ[0], ejeZ[2])
+                if (calibrarSolicitado) {
+                    if (puedeCalibrar) {
+                        calibracion.sample(
+                            ArAlignment.cameraBearing(ejeZ[0], ejeZ[2]), heading!!, frame.timestamp,
+                        )?.let { norte ->
+                            norteAr = norte
+                            calibrarSolicitado = false
+                        }
+                    } else calibracion.reset()
+                }
+                if (anchor == null && tracking == TrackingState.TRACKING) {
                     val centroX = viewSize.width / 2f
                     val centroY = viewSize.height / 2f
                     val hit = if (viewSize.width > 0 && viewSize.height > 0) {
@@ -180,192 +220,203 @@ fun ArScreen(
                         null
                     }
 
-                    val nuevo = runCatching { hit?.createAnchor() }.getOrNull()
-                        ?: frame.getUpdatedPlanes()
-                            .firstOrNull { plane ->
-                                plane.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
-                                    plane.trackingState == TrackingState.TRACKING
+                    sueloEnMira = hit != null
+                    if (colocarSolicitado) {
+                        colocarSolicitado = false
+                        // Mantiene los ejes del mundo AR: el yaw de un plano detectado
+                        // es arbitrario y no representa el norte ni el rumbo de la cámara.
+                        val nuevo = runCatching {
+                            hit?.hitPose?.let { pose ->
+                                session.createAnchor(com.google.ar.core.Pose.makeTranslation(pose.translation))
                             }
-                            ?.let { plane -> plane.createAnchorOrNull(plane.centerPose) }
-
-                    if (nuevo != null) {
-                        anchor = nuevo
-                        headingAlAnclar = heading ?: 0f
-                        // Empuja el volumen en la misma direccion en la que apunta la
-                        // camara, para que el telefono no quede dentro del agua.
-                        desplazamiento = desplazamientoDesdeCamara(nuevo, cameraNode.worldPosition)
+                        }.onFailure { errorSesion = "No se pudo fijar el suelo: ${it.message}" }.getOrNull()
+                        if (nuevo != null) {
+                            anchor = nuevo
+                            desplazamiento = desplazamientoDesdeCamara(nuevo, cameraNode.worldPosition)
+                        }
                     }
+                } else {
+                    sueloEnMira = false
                 }
             },
         ) {
             anchor?.let { ancla ->
-                AnchorNode(anchor = ancla) {
-                    // El grupo se separa del punto tocado para que el telefono no quede
-                    // dentro del volumen y se aprecie la altura completa contra el piso.
-                    Node(position = desplazamiento) {
-                        val mitad = ANCHO_AGUA / 2f
+                key(ancla) {
+                    AnchorNode(anchor = ancla) {
+                        // El grupo se separa del punto tocado para que el telefono no quede
+                        // dentro del volumen y se aprecie la altura completa contra el piso.
+                        Node(position = desplazamiento) {
+                            val mitad = ANCHO_AGUA / 2f
 
-                        // Direccion horizontal desde el centro del agua hacia la camara.
-                        val distanciaDesplazamiento = hypot(desplazamiento.x, desplazamiento.z)
-                        val haciaCamaraX: Float
-                        val haciaCamaraZ: Float
-                        if (distanciaDesplazamiento > 0.01f) {
-                            haciaCamaraX = -desplazamiento.x / distanciaDesplazamiento
-                            haciaCamaraZ = -desplazamiento.z / distanciaDesplazamiento
-                        } else {
-                            haciaCamaraX = 0f
-                            haciaCamaraZ = 1f
-                        }
+                            // Direccion horizontal desde el centro del agua hacia la camara.
+                            val distanciaDesplazamiento = hypot(desplazamiento.x, desplazamiento.z)
+                            val haciaCamaraX: Float
+                            val haciaCamaraZ: Float
+                            if (distanciaDesplazamiento > 0.01f) {
+                                haciaCamaraX = -desplazamiento.x / distanciaDesplazamiento
+                                haciaCamaraZ = -desplazamiento.z / distanciaDesplazamiento
+                            } else {
+                                haciaCamaraX = 0f
+                                haciaCamaraZ = 1f
+                            }
 
-                        // Punto del perimetro mas cercano a la camara: ahi va la regla.
-                        val escalaBorde = mitad / max(abs(haciaCamaraX), abs(haciaCamaraZ))
-                        val bordeX = haciaCamaraX * escalaBorde
-                        val bordeZ = haciaCamaraZ * escalaBorde
-                        val tangenteX = -haciaCamaraZ
-                        val tangenteZ = haciaCamaraX
+                            // Punto del perimetro mas cercano a la camara: ahi va la regla.
+                            val escalaBorde = mitad / max(abs(haciaCamaraX), abs(haciaCamaraZ))
+                            val bordeX = haciaCamaraX * escalaBorde
+                            val bordeZ = haciaCamaraZ * escalaBorde
+                            val tangenteX = -haciaCamaraZ
+                            val tangenteZ = haciaCamaraX
 
-                        // Volumen de agua: caja translucida apoyada en el piso.
-                        CubeNode(
-                            size = Size(ANCHO_AGUA, altura, ANCHO_AGUA),
-                            position = Position(0f, altura / 2f, 0f),
-                            materialInstance = aguaMaterial,
-                        )
+                            // Una altura cero no debe visualizarse como inundación de 3 cm.
+                            if (altura > 0f) {
+                                CubeNode(
+                                    size = Size(ANCHO_AGUA, altura, ANCHO_AGUA),
+                                    position = Position(0f, altura / 2f, 0f),
+                                    materialInstance = aguaMaterial,
+                                )
 
-                        // Superficie con un tono mas claro para leer el nivel.
-                        PlaneNode(
-                            size = Size(ANCHO_AGUA, ANCHO_AGUA),
-                            position = Position(0f, altura + 0.004f, 0f),
-                            materialInstance = superficieMaterial,
-                        )
+                                // Superficie con un tono mas claro para leer el nivel.
+                                PlaneNode(
+                                    size = Size(x = ANCHO_AGUA, y = 0f, z = ANCHO_AGUA),
+                                    position = Position(0f, altura + 0.004f, 0f),
+                                    materialInstance = superficieMaterial,
+                                )
+                            }
 
-                        // Huella en el piso: da la referencia de "nivel cero" del agua.
-                        TubeNode(
-                            points = listOf(
-                                Position(-mitad, 0.01f, -mitad),
-                                Position(mitad, 0.01f, -mitad),
-                                Position(mitad, 0.01f, mitad),
-                                Position(-mitad, 0.01f, mitad),
-                            ),
-                            radius = 0.012f,
-                            closed = true,
-                            materialInstance = huellaMaterial,
-                        )
+                            // Huella en el piso: da la referencia de "nivel cero" del agua.
+                            TubeNode(
+                                points = listOf(
+                                    Position(-mitad, 0.01f, -mitad),
+                                    Position(mitad, 0.01f, -mitad),
+                                    Position(mitad, 0.01f, mitad),
+                                    Position(-mitad, 0.01f, mitad),
+                                ),
+                                radius = 0.012f,
+                                closed = true,
+                                materialInstance = huellaMaterial,
+                            )
 
-                        // Borde superior del volumen (cota de agua).
-                        TubeNode(
-                            points = listOf(
-                                Position(-mitad, altura, -mitad),
-                                Position(mitad, altura, -mitad),
-                                Position(mitad, altura, mitad),
-                                Position(-mitad, altura, mitad),
-                            ),
-                            radius = 0.018f,
-                            closed = true,
-                            materialInstance = bordeMaterial,
-                        )
+                            // Borde superior del volumen (cota de agua).
+                            TubeNode(
+                                points = listOf(
+                                    Position(-mitad, altura, -mitad),
+                                    Position(mitad, altura, -mitad),
+                                    Position(mitad, altura, mitad),
+                                    Position(-mitad, altura, mitad),
+                                ),
+                                radius = 0.018f,
+                                closed = true,
+                                materialInstance = bordeMaterial,
+                            )
 
-                        // Regla vertical graduada cada 25 cm.
-                        TubeNode(
-                            points = listOf(
-                                Position(bordeX, 0.01f, bordeZ),
-                                Position(bordeX, altura + 0.30f, bordeZ),
-                            ),
-                            radius = 0.009f,
-                            materialInstance = bordeMaterial,
-                        )
+                            // Regla vertical graduada cada 25 cm.
+                            TubeNode(
+                                points = listOf(
+                                    Position(bordeX, 0.01f, bordeZ),
+                                    Position(bordeX, altura + 0.30f, bordeZ),
+                                ),
+                                radius = 0.009f,
+                                materialInstance = bordeMaterial,
+                            )
 
-                        var paso = 1
-                        while (paso * PASO_REGLA < altura - 0.001f) {
-                            val nivel = paso * PASO_REGLA
-                            // Cada 50 cm la marca es mas larga, para leer la escala.
-                            val mediaMarca = if (paso % 2 == 0) 0.13f else 0.075f
+                            var paso = 1
+                            while (paso * PASO_REGLA < altura - 0.001f) {
+                                val nivel = paso * PASO_REGLA
+                                // Cada 50 cm la marca es mas larga, para leer la escala.
+                                val mediaMarca = if (paso % 2 == 0) 0.13f else 0.075f
+                                TubeNode(
+                                    points = listOf(
+                                        Position(
+                                            bordeX - tangenteX * mediaMarca,
+                                            nivel,
+                                            bordeZ - tangenteZ * mediaMarca,
+                                        ),
+                                        Position(
+                                            bordeX + tangenteX * mediaMarca,
+                                            nivel,
+                                            bordeZ + tangenteZ * mediaMarca,
+                                        ),
+                                    ),
+                                    radius = 0.007f,
+                                    materialInstance = marcaMaterial,
+                                )
+                                paso++
+                            }
+
+                            // Marca destacada justo en la altura del agua.
                             TubeNode(
                                 points = listOf(
                                     Position(
-                                        bordeX - tangenteX * mediaMarca,
-                                        nivel,
-                                        bordeZ - tangenteZ * mediaMarca,
+                                        bordeX - tangenteX * 0.18f,
+                                        altura,
+                                        bordeZ - tangenteZ * 0.18f,
                                     ),
                                     Position(
-                                        bordeX + tangenteX * mediaMarca,
-                                        nivel,
-                                        bordeZ + tangenteZ * mediaMarca,
+                                        bordeX + tangenteX * 0.18f,
+                                        altura,
+                                        bordeZ + tangenteZ * 0.18f,
                                     ),
                                 ),
-                                radius = 0.007f,
-                                materialInstance = marcaMaterial,
+                                radius = 0.012f,
+                                materialInstance = bordeMaterial,
                             )
-                            paso++
-                        }
 
-                        // Marca destacada justo en la altura del agua.
-                        TubeNode(
-                            points = listOf(
-                                Position(
-                                    bordeX - tangenteX * 0.18f,
-                                    altura,
-                                    bordeZ - tangenteZ * 0.18f,
-                                ),
-                                Position(
-                                    bordeX + tangenteX * 0.18f,
-                                    altura,
-                                    bordeZ + tangenteZ * 0.18f,
-                                ),
-                            ),
-                            radius = 0.012f,
-                            materialInstance = bordeMaterial,
-                        )
+                            // Etiqueta del tirante con tamano de letrero real (no gigante).
+                            TextNode(
+                                text = "${if (tiranteManual == null) "ESTIMACIÓN" else "MANUAL"} ${formatTirante(tirante.toDouble())} m",
+                                fontSize = 110f,
+                                widthMeters = 0.95f,
+                                heightMeters = 0.22f,
+                                position = Position(bordeX, altura + 0.36f, bordeZ),
+                                cameraPositionProvider = { cameraNode.worldPosition },
+                            )
 
-                        // Etiqueta del tirante con tamano de letrero real (no gigante).
-                        TextNode(
-                            text = "TIRANTE ${formatTirante(tirante.toDouble())} m",
-                            fontSize = 110f,
-                            widthMeters = 0.95f,
-                            heightMeters = 0.22f,
-                            position = Position(bordeX, altura + 0.36f, bordeZ),
-                            cameraPositionProvider = { cameraNode.worldPosition },
-                        )
+                            // Chevrones procedurales hacia el refugio, fuera de la huella.
+                            if (cercano != null && norteAr != null) {
+                                val rotacion = ArAlignment.targetRotation(norteAr!!, cercano.rumboGrados)
+                                val inicio = -(mitad + 0.55f)
+                                val refugioZ = inicio - 0.55f
 
-                        // Chevrones procedurales hacia el refugio, fuera de la huella.
-                        if (cercano != null) {
-                            val relativo = GeoUtils.relativeBearing(
-                                cercano.rumboGrados,
-                                headingAlAnclar.toDouble(),
-                            ).toFloat()
+                                Node(rotation = Rotation(y = rotacion)) {
+                                    val chevron = listOf(
+                                        Position(-0.30f, 1.15f, 0.22f),
+                                        Position(0f, 1.15f, -0.22f),
+                                        Position(0.30f, 1.15f, 0.22f),
+                                    )
+                                    listOf(0f, -0.55f, -1.10f).forEach { avance ->
+                                        TubeNode(
+                                            points = chevron.map { punto ->
+                                                Position(punto.x, punto.y, punto.z + inicio + avance)
+                                            },
+                                            radius = 0.032f,
+                                            materialInstance = flechaMaterial,
+                                        )
+                                    }
 
-                            val inicio = -(mitad + 0.55f)
-                            val refugioZ = inicio - 0.55f
-
-                            // Rotacion Y positiva gira hacia la izquierda; se invierte el signo.
-                            Node(rotation = Rotation(y = -relativo)) {
-                                val chevron = listOf(
-                                    Position(-0.30f, 0.03f, 0.22f),
-                                    Position(0f, 0.03f, -0.22f),
-                                    Position(0.30f, 0.03f, 0.22f),
-                                )
-                                listOf(0f, -0.55f, -1.10f).forEach { avance ->
-                                    TubeNode(
-                                        points = chevron.map { punto ->
-                                            Position(punto.x, punto.y, punto.z + inicio + avance)
-                                        },
-                                        radius = 0.032f,
-                                        materialInstance = flechaMaterial,
+                                    TextNode(
+                                        text = "${if (origenEsReal) "REFUGIO" else "DEMO"} · " +
+                                            "${cercano.refugio.nombre.take(22)} · ${GeoUtils.formatDistance(cercano.distanciaM)}",
+                                        fontSize = 96f,
+                                        widthMeters = 1.05f,
+                                        heightMeters = 0.20f,
+                                        position = Position(0f, 1.55f, refugioZ),
+                                        cameraPositionProvider = { cameraNode.worldPosition },
                                     )
                                 }
-
-                                TextNode(
-                                    text = "REFUGIO · ${cercano.refugio.nombre.take(22)}",
-                                    fontSize = 96f,
-                                    widthMeters = 1.05f,
-                                    heightMeters = 0.20f,
-                                    position = Position(0f, 0.30f, refugioZ),
-                                    cameraPositionProvider = { cameraNode.worldPosition },
-                                )
                             }
                         }
                     }
                 }
             }
+        }
+
+        if (anchor == null && errorSesion == null) {
+            Text(
+                text = "+",
+                modifier = Modifier.align(Alignment.Center),
+                color = if (sueloEnMira) Color.Green else Color.White,
+                style = MaterialTheme.typography.headlineMedium,
+            )
         }
 
         // ------------------------------------------------------------------
@@ -394,7 +445,13 @@ fun ArScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 StatusPill(
-                    text = if (anchor != null) "AR · plano detectado" else "AR · buscando plano",
+                    text = when {
+                        errorSesion != null -> "AR · error"
+                        tracking != TrackingState.TRACKING -> "AR · sin seguimiento"
+                        anchor != null -> "AR · suelo fijado"
+                        sueloEnMira -> "AR · selecciona el suelo"
+                        else -> "AR · buscando suelo"
+                    },
                     color = if (anchor != null) CarmenAccent else CarmenPrimary,
                 )
             }
@@ -410,14 +467,19 @@ fun ArScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        SectionLabel("Tirante en ${riesgo.colonia.nombre}")
+                        Text(
+                            "${if (tiranteManual == null) "Estimación" else "Ajuste manual"} · ${riesgo.colonia.nombre}",
+                            color = Color.White.copy(alpha = 0.8f),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                         Text(
                             text = "${formatTirante(tirante.toDouble())} m · ${riesgo.escenario.nombre}",
                             style = MaterialTheme.typography.titleLarge,
                             color = riesgoColor(riesgo.nivel),
                         )
                         Text(
-                            text = riesgo.titulo,
+                            text = "Simulación, no predicción oficial. " +
+                                if (origenEsReal) riesgo.titulo else "Origen de refugios simulado.",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.7f),
                         )
@@ -434,21 +496,23 @@ fun ArScreen(
 
             Spacer(Modifier.weight(1f))
 
-            if (anchor == null) {
+            if (anchor == null || tracking != TrackingState.TRACKING || errorSesion != null) {
                 CarmenCard(
                     color = Color.Black.copy(alpha = 0.7f),
                     borderColor = CarmenPrimary.copy(alpha = 0.5f),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "Apunta la camara al piso",
+                            text = if (errorSesion != null) "Cámara AR no disponible" else "Selecciona el suelo real",
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                         )
                         Text(
-                            text = "Mueve lentamente el telefono frente a ti, a unos 2 metros, " +
-                                "hasta que ARCore detecte una superficie horizontal. " +
-                                "El volumen de agua y la regla se colocaran un metro adelante.",
+                            text = errorSesion ?: when {
+                                tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
+                                else -> "Apunta la mira al piso, no a una mesa. Muévete lentamente " +
+                                    "con buena luz hasta detectar el plano y pulsa Fijar suelo."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.75f),
                         )
@@ -464,6 +528,32 @@ fun ArScreen(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (anchor == null) colocarSolicitado = true else anchor = null
+                    },
+                    enabled = errorSesion == null && (anchor != null || sueloEnMira),
+                ) {
+                    Text(if (anchor == null) "Fijar suelo" else "Reubicar", color = Color.White)
+                }
+                OutlinedButton(
+                    onClick = {
+                        calibracion.reset()
+                        calibrarSolicitado = true
+                    },
+                    enabled = puedeCalibrar,
+                ) { Text("Calibrar rumbo", color = Color.White) }
+            }
+            if (norteAr == null || calibrarSolicitado) {
+                Text(
+                    "Mira al horizonte y mantén el teléfono quieto al menos 1,2 s para calibrar. Evita metales.",
+                    color = Color.White,
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.7f)).padding(8.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
 
             BottomArPanel(
@@ -482,6 +572,15 @@ fun ArScreen(
             )
         }
     }
+}
+
+private fun trackingMensaje(motivo: TrackingFailureReason?): String = when (motivo) {
+    TrackingFailureReason.INSUFFICIENT_LIGHT -> "Falta luz. Busca un lugar más iluminado."
+    TrackingFailureReason.EXCESSIVE_MOTION -> "Mueve el teléfono más despacio."
+    TrackingFailureReason.INSUFFICIENT_FEATURES -> "Apunta a un suelo con textura, no liso ni reflectante."
+    TrackingFailureReason.BAD_STATE -> "ARCore necesita recuperar el seguimiento. Reabre la vista si persiste."
+    TrackingFailureReason.CAMERA_UNAVAILABLE -> "La cámara está ocupada. Cierra otras aplicaciones que la usen."
+    else -> "Mueve lentamente el teléfono con buena luz para que ARCore reconozca el entorno."
 }
 
 /**

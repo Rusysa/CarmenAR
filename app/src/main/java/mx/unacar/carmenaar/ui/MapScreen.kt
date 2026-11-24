@@ -56,7 +56,17 @@ import mx.unacar.carmenaar.data.Colonia
 import mx.unacar.carmenaar.data.Coordenada
 import mx.unacar.carmenaar.data.MapaCarmen
 import mx.unacar.carmenaar.data.MapaMeta
-import mx.unacar.carmenaar.data.MapRepository
+import mx.unacar.carmenaar.data.FuenteMapa
+import mx.unacar.carmenaar.sensors.rememberOnline
+import mx.unacar.carmenaar.sensors.DeviceLocation
+import mx.unacar.carmenaar.domain.ShelterLocator
+import android.content.Intent
+import android.provider.Settings
+import mx.unacar.carmenaar.ui.theme.CarmenWarning
+import mx.unacar.carmenaar.ui.theme.LocalCarmenPalette
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import mx.unacar.carmenaar.domain.GeoUtils
 import mx.unacar.carmenaar.domain.RefugioCercano
 import mx.unacar.carmenaar.ui.components.CarmenCard
@@ -76,10 +86,9 @@ import kotlin.math.cos
 import kotlin.math.max
 
 /**
- * Mapa vectorial offline con los refugios georreferenciados.
- *
- * La geometria (calles, costa y cuerpos de agua) viene de OpenStreetMap y
- * viaja dentro del APK. No se descargan teselas: todo se dibuja con Canvas.
+ * Mapa vectorial con datos en línea y respaldo descargado/incluido.
+ * La posición real de GPS/red se mantiene separada del origen de colonia usado
+ * en demostraciones; la cartografía de OpenStreetMap se dibuja sin teselas.
  */
 @Composable
 fun MapScreen(
@@ -90,21 +99,39 @@ fun MapScreen(
     origenLon: Double,
     origenEsReal: Boolean,
     heading: Float?,
+    estado: MapaEstado,
+    ubicacion: DeviceLocation,
+    onSolicitarUbicacion: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val mapa = estado.mapa
+    val scope = rememberCoroutineScope()
+    val enLinea = rememberOnline()
     val context = LocalContext.current
-    val resultado = remember(context) { MapRepository(context).load() }
-    val mapa = resultado.getOrNull()
+    val mostrarGps = ubicacion.hasFix && ubicacion.permissionGranted
+    val marcadorLat = if (mostrarGps) ubicacion.lat!! else origenLat
+    val marcadorLon = if (mostrarGps) ubicacion.lon!! else origenLon
 
-    var seleccionadoId by rememberSaveable {
-        mutableStateOf(refugios.firstOrNull()?.refugio?.id)
-    }
-    val seleccionado = refugios.firstOrNull { it.refugio.id == seleccionadoId }
+    LaunchedEffect(estado) { estado.iniciar() }
+
+    var seleccionManualId by rememberSaveable { mutableStateOf<String?>(null) }
+    val seleccionado = ShelterLocator.seleccionar(refugios, seleccionManualId)
+    val seleccionadoId = seleccionado?.refugio?.id
     var fichaAbierta by remember { mutableStateOf(false) }
 
     var zoom by rememberSaveable { mutableStateOf(1f) }
     var panX by rememberSaveable { mutableStateOf(0f) }
     var panY by rememberSaveable { mutableStateOf(0f) }
+    var seguirGps by rememberSaveable { mutableStateOf(true) }
+    var centroLat by rememberSaveable { mutableStateOf<Double?>(null) }
+    var centroLon by rememberSaveable { mutableStateOf<Double?>(null) }
+
+    LaunchedEffect(marcadorLat, marcadorLon, seguirGps, mapa?.meta) {
+        if (seguirGps && mapa != null) {
+            centroLat = marcadorLat
+            centroLon = marcadorLon
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -113,16 +140,51 @@ fun MapScreen(
     ) {
         ScreenHeader(
             title = "Mapa de refugios",
-            subtitle = "Calles y costa de Ciudad del Carmen · sin conexión",
+            subtitle = "Calles y costa de Ciudad del Carmen",
             onBack = onBack,
             trailing = {
-                StatusPill(
-                    text = if (mapa != null) "OSM offline" else "sin mapa",
-                    color = if (mapa != null) CarmenAccent else CarmenTextDim,
-                    filled = false,
-                )
+                val (texto, color) = when {
+                    mapa == null -> "sin mapa" to CarmenTextDim
+                    estado.consultando -> "conectando" to CarmenWarning
+                    estado.fuente == FuenteMapa.EN_LINEA && !enLinea -> "en memoria" to CarmenWarning
+                    estado.fuente == FuenteMapa.EN_LINEA -> "en línea" to CarmenPrimary
+                    estado.fuente == FuenteMapa.DESCARGADO -> "offline · descargado" to CarmenAccent
+                    else -> "offline · incluido" to CarmenAccent
+                }
+                StatusPill(text = texto, color = color, filled = false)
             },
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (mostrarGps && !ubicacion.isStale && ubicacion.providersEnabled != false) {
+                        "Tu ubicación · precisión ±${ubicacion.accuracyM?.toInt() ?: "?"} m"
+                    } else ubicacion.statusMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CarmenTextDim,
+                )
+                if (mostrarGps && mapa != null &&
+                    (marcadorLat !in mapa.meta.minLat..mapa.meta.maxLat ||
+                        marcadorLon !in mapa.meta.minLon..mapa.meta.maxLon)
+                ) {
+                    Text(
+                        "GPS fuera del mapa de Carmen. Pulsa C para ver la ciudad.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CarmenWarning,
+                    )
+                }
+            }
+            if (!ubicacion.permissionGranted) {
+                TextButton(onClick = onSolicitarUbicacion) { Text("Permitir GPS") }
+            }
+            TextButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            }) { Text("Ajustes GPS") }
+        }
 
         if (mapa == null) {
             Box(
@@ -137,16 +199,24 @@ fun MapScreen(
                     ) {
                         SectionLabel("Mapa no disponible")
                         Text(
-                            text = "No se pudo leer assets/mapa_carmen.json. " +
-                                "La app sigue funcionando con la brújula y el radar 2D.",
+                            text = if (estado.consultando) {
+                                "Cargando el mapa desde internet…"
+                            } else {
+                                "No se pudo cargar el mapa. La app sigue funcionando con " +
+                                    "la brújula y el radar 2D."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = CarmenTextDim,
                         )
                         Text(
-                            text = resultado.exceptionOrNull()?.message ?: "Error desconocido",
+                            text = estado.errorLocal ?: estado.mensaje ?: "",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
                         )
+                        TextButton(
+                            onClick = { scope.launch { estado.reintentar() } },
+                            enabled = !estado.consultando,
+                        ) { Text("Reintentar") }
                     }
                 }
             }
@@ -158,22 +228,38 @@ fun MapScreen(
             refugios = refugios,
             colonias = colonias,
             coloniaActualId = coloniaActualId,
-            origenLat = origenLat,
-            origenLon = origenLon,
-            origenEsReal = origenEsReal,
+            origenLat = marcadorLat,
+            origenLon = marcadorLon,
+            origenEsReal = mostrarGps,
+            precisionM = if (mostrarGps) ubicacion.accuracyM else null,
+            dibujarDireccion = origenEsReal,
+            centroLat = centroLat ?: mapa.meta.centroLat,
+            centroLon = centroLon ?: mapa.meta.centroLon,
             heading = heading,
             seleccionadoId = seleccionadoId,
             zoom = zoom,
             pan = Offset(panX, panY),
-            onSelect = { seleccionadoId = it },
+            onSelect = { seleccionManualId = it },
             onZoom = { factor ->
                 zoom = (zoom * factor).coerceIn(0.5f, 8f)
             },
             onPan = { desplazamiento ->
+                seguirGps = false
                 panX = (panX + desplazamiento.x).coerceIn(-1600f, 1600f)
                 panY = (panY + desplazamiento.y).coerceIn(-1600f, 1600f)
             },
             onRecenter = {
+                seguirGps = true
+                centroLat = marcadorLat
+                centroLon = marcadorLon
+                zoom = 1f
+                panX = 0f
+                panY = 0f
+            },
+            onOverview = {
+                seguirGps = false
+                centroLat = mapa.meta.centroLat
+                centroLon = mapa.meta.centroLon
                 zoom = 1f
                 panX = 0f
                 panY = 0f
@@ -185,6 +271,17 @@ fun MapScreen(
         )
 
         Spacer(Modifier.height(10.dp))
+
+        DescargaOfflineCard(
+            estado = estado,
+            hayInternet = enLinea,
+            onDescargar = { scope.launch { estado.descargar() } },
+            onActualizar = { scope.launch { estado.reintentar() } },
+            onBorrar = { scope.launch { estado.borrarDescarga() } },
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+
+        Spacer(Modifier.height(8.dp))
 
         CarmenCard(
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -199,7 +296,11 @@ fun MapScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    SectionLabel("Refugio en el mapa")
+                    SectionLabel(when {
+                        seleccionManualId != null -> "Consulta manual"
+                        origenEsReal -> "Más cercano · ubicación del dispositivo"
+                        else -> "Más cercano · demo desde colonia"
+                    })
                     Text(
                         text = seleccionado?.refugio?.nombre
                             ?: "Toca un marcador para seleccionarlo",
@@ -227,6 +328,9 @@ fun MapScreen(
                         )
                     }
                 }
+                if (seleccionManualId != null) {
+                    TextButton(onClick = { seleccionManualId = null }) { Text("Automático") }
+                }
                 if (seleccionado != null) {
                     TextButton(onClick = { fichaAbierta = true }) {
                         Text("Ficha")
@@ -236,7 +340,7 @@ fun MapScreen(
         }
 
         Text(
-            text = "Geometria demostrativa simplificada. No usar para navegacion " +
+            text = "Datos de OpenStreetMap simplificados. No usar para navegacion " +
                 "maritima ni para calcular rutas peatonales exactas.",
             style = MaterialTheme.typography.labelSmall,
             color = CarmenTextDim,
@@ -267,6 +371,10 @@ private fun MapaCanvas(
     origenLat: Double,
     origenLon: Double,
     origenEsReal: Boolean,
+    precisionM: Float?,
+    dibujarDireccion: Boolean,
+    centroLat: Double,
+    centroLon: Double,
     heading: Float?,
     seleccionadoId: String?,
     zoom: Float,
@@ -275,13 +383,25 @@ private fun MapaCanvas(
     onZoom: (Float) -> Unit,
     onPan: (Offset) -> Unit,
     onRecenter: () -> Unit,
+    onOverview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val forma = RoundedCornerShape(20.dp)
+    val paleta = LocalCarmenPalette.current
+    val colores = remember(paleta.oscuro) { coloresMapa(paleta.oscuro) }
+    val colorPrimario = paleta.primary
+    val colorFondoMarcador = paleta.bg
+    val colorTextoDim = paleta.textDim
+    val colorAdvertencia = paleta.warning
     val paths = remember(mapa) { construirPaths(mapa) }
     val meta = mapa.meta
     val zoomActual by rememberUpdatedState(zoom)
     val panActual by rememberUpdatedState(pan)
+    val centroLatActual by rememberUpdatedState(centroLat)
+    val centroLonActual by rememberUpdatedState(centroLon)
+    val zoomCallback by rememberUpdatedState(onZoom)
+    val panCallback by rememberUpdatedState(onPan)
+    val selectCallback by rememberUpdatedState(onSelect)
     val etiquetaPaint = remember {
         Paint().apply {
             isAntiAlias = true
@@ -293,7 +413,7 @@ private fun MapaCanvas(
         modifier = modifier
             .clip(forma)
             .border(1.dp, CarmenOutline, forma)
-            .background(Color(0xFF08131E)),
+            .background(colores.fondo),
     ) {
         Canvas(
             modifier = Modifier
@@ -326,6 +446,8 @@ private fun MapaCanvas(
                                 meta = meta,
                                 zoom = zoomActual,
                                 pan = panActual,
+                                centroLat = centroLatActual,
+                                centroLon = centroLonActual,
                             )
                             val golpe = refugios
                                 .map { it to proyeccion.pantalla(it.refugio.lat, it.refugio.lon) }
@@ -333,16 +455,16 @@ private fun MapaCanvas(
                             if (golpe != null &&
                                 (golpe.second - inicio).getDistance() <= 30.dp.toPx()
                             ) {
-                                onSelect(golpe.first.refugio.id)
+                                selectCallback(golpe.first.refugio.id)
                             }
                         }
                     }
                 }
                 .pointerInput(Unit) {
                     detectTransformGestures { _, desplazamiento, factor, _ ->
-                        onZoom(factor)
+                        zoomCallback(factor)
                         if (desplazamiento != Offset.Zero) {
-                            onPan(desplazamiento)
+                            panCallback(desplazamiento)
                         }
                     }
                 },
@@ -353,10 +475,12 @@ private fun MapaCanvas(
                 meta = meta,
                 zoom = zoom,
                 pan = pan,
+                centroLat = centroLat,
+                centroLon = centroLon,
             )
 
             clipRect(0f, 0f, size.width, size.height) {
-                drawRect(color = Color(0xFF08131E))
+                drawRect(color = colores.fondo)
 
                 withTransform({
                     translate(proyeccion.origenX, proyeccion.origenY)
@@ -364,7 +488,7 @@ private fun MapaCanvas(
                 }) {
                     // Cuerpos de agua y laguna.
                     paths.agua.forEach { agua ->
-                        drawPath(agua, color = Color(0xFF0B2C46))
+                        drawPath(agua, color = colores.agua)
                     }
 
                     // Vialidades, de menor a mayor jerarquia.
@@ -372,7 +496,7 @@ private fun MapaCanvas(
                         val path = paths.porTipo[tipo] ?: return@forEach
                         drawPath(
                             path = path,
-                            color = colorVialidad(tipo),
+                            color = colores.vialidad(tipo),
                             style = Stroke(
                                 width = anchoVialidad(tipo).dp.toPx() / proyeccion.escala,
                             ),
@@ -382,7 +506,7 @@ private fun MapaCanvas(
                     // Linea de costa.
                     drawPath(
                         path = paths.costa,
-                        color = Color(0xFF3E8FB8),
+                        color = colores.costa,
                         style = Stroke(width = 1.3.dp.toPx() / proyeccion.escala),
                     )
                 }
@@ -390,8 +514,8 @@ private fun MapaCanvas(
                 // Etiquetas de colonias.
                 etiquetaPaint.textAlign = Paint.Align.CENTER
                 etiquetaPaint.textSize = 11.sp.toPx()
-                etiquetaPaint.color = Color.White.copy(alpha = 0.85f).toArgb()
-                etiquetaPaint.setShadowLayer(4f, 0f, 1.5f, Color.Black.toArgb())
+                etiquetaPaint.color = colores.etiqueta.toArgb()
+                etiquetaPaint.setShadowLayer(4f, 0f, 1.5f, colores.sombraEtiqueta.toArgb())
                 colonias.forEach { colonia ->
                     val punto = proyeccion.pantalla(colonia.lat, colonia.lon)
                     if (punto.x in -80f..size.width + 80f &&
@@ -399,7 +523,7 @@ private fun MapaCanvas(
                     ) {
                         val activa = colonia.id == coloniaActualId
                         drawCircle(
-                            color = if (activa) CarmenPrimary else CarmenTextDim.copy(alpha = 0.6f),
+                            color = if (activa) colorPrimario else colorTextoDim.copy(alpha = 0.6f),
                             radius = 2.5.dp.toPx(),
                             center = Offset(punto.x, punto.y - 9.sp.toPx()),
                         )
@@ -416,13 +540,13 @@ private fun MapaCanvas(
                 val origen = proyeccion.pantalla(origenLat, origenLon)
 
                 // Linea punteada hacia el refugio seleccionado.
-                if (seleccionado != null) {
+                if (seleccionado != null && dibujarDireccion) {
                     val destino = proyeccion.pantalla(
                         seleccionado.refugio.lat,
                         seleccionado.refugio.lon,
                     )
                     drawLine(
-                        color = CarmenPrimary.copy(alpha = 0.8f),
+                        color = colorPrimario.copy(alpha = 0.8f),
                         start = origen,
                         end = destino,
                         strokeWidth = 2.dp.toPx(),
@@ -443,18 +567,18 @@ private fun MapaCanvas(
                     val activo = item.refugio.id == seleccionadoId
                     if (activo) {
                         drawCircle(
-                            color = CarmenPrimary.copy(alpha = 0.24f),
+                            color = colorPrimario.copy(alpha = 0.24f),
                             radius = 19.dp.toPx(),
                             center = punto,
                         )
                     }
                     drawCircle(
-                        color = CarmenBg,
+                        color = colorFondoMarcador,
                         radius = 9.dp.toPx(),
                         center = punto,
                     )
                     drawCircle(
-                        color = if (activo) CarmenPrimary else Color(0xFFFF9F45),
+                        color = if (activo) colorPrimario else Color(0xFFFF9F45),
                         radius = if (activo) 7.5.dp.toPx() else 6.dp.toPx(),
                         center = punto,
                     )
@@ -465,7 +589,7 @@ private fun MapaCanvas(
                     )
                     if (activo) {
                         etiquetaPaint.textSize = 11.sp.toPx()
-                        etiquetaPaint.color = Color.White.toArgb()
+                        etiquetaPaint.color = colores.etiquetaFuerte.toArgb()
                         etiquetaPaint.textAlign = Paint.Align.CENTER
                         val nombre = item.refugio.nombre.take(24)
                         val y = (punto.y - 15.dp.toPx()).coerceAtLeast(14.sp.toPx())
@@ -473,14 +597,24 @@ private fun MapaCanvas(
                     }
                 }
 
+                // Precisión en metros convertida a la escala local; no representa una zona segura.
+                if (origenEsReal && precisionM != null && precisionM.isFinite()) {
+                    val alturaMetros = GeoUtils.distanceMeters(
+                        meta.minLat, meta.centroLon, meta.maxLat, meta.centroLon,
+                    ).toFloat()
+                    val radio = (precisionM * proyeccion.escala / alturaMetros).coerceIn(0f, 4000f)
+                    drawCircle(colorPrimario.copy(alpha = 0.12f), radius = radio, center = origen)
+                    drawCircle(colorPrimario.copy(alpha = 0.4f), radius = radio,
+                        center = origen, style = Stroke(width = 1.dp.toPx()))
+                }
                 // Posicion del usuario (o centro de colonia simulado).
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.95f),
+                    color = colores.usuarioBorde,
                     radius = 6.dp.toPx(),
                     center = origen,
                 )
                 drawCircle(
-                    color = if (origenEsReal) CarmenPrimary else Color(0xFFFFD166),
+                    color = if (origenEsReal) colorPrimario else colorAdvertencia,
                     radius = 3.5.dp.toPx(),
                     center = origen,
                 )
@@ -493,7 +627,7 @@ private fun MapaCanvas(
                             lineTo(origen.x - 6.dp.toPx(), origen.y - 6.dp.toPx())
                             close()
                         }
-                        drawPath(flecha, color = Color.White)
+                        drawPath(flecha, color = colores.usuarioBorde)
                     }
                 }
 
@@ -502,6 +636,8 @@ private fun MapaCanvas(
                     ancho = size.width,
                     alto = size.height,
                     paint = etiquetaPaint,
+                    color = colores.etiqueta,
+                    sombra = colores.sombraEtiqueta,
                 )
             }
         }
@@ -533,6 +669,7 @@ private fun MapaCanvas(
             MapControlButton("+") { onZoom(1.35f) }
             MapControlButton("−") { onZoom(1f / 1.35f) }
             MapControlButton("◎", onClick = onRecenter)
+            MapControlButton("C", onClick = onOverview)
         }
 
         // Atribucion obligatoria de OpenStreetMap.
@@ -540,13 +677,13 @@ private fun MapaCanvas(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(8.dp)
-                .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
+                .background(CarmenSurface.copy(alpha = 0.92f), RoundedCornerShape(6.dp))
                 .padding(horizontal = 7.dp, vertical = 4.dp),
         ) {
             Text(
                 text = "\u00A9 OpenStreetMap contributors · ODbL",
                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-                color = Color.White.copy(alpha = 0.92f),
+                color = CarmenText,
                 fontSize = 9.sp,
             )
         }
@@ -557,13 +694,13 @@ private fun MapaCanvas(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
-                    .background(Color(0xFF3A2D05).copy(alpha = 0.88f), RoundedCornerShape(8.dp))
+                    .background(CarmenSurface.copy(alpha = 0.92f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = "Origen simulado: centro de colonia",
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-                    color = Color(0xFFFFD166),
+                    color = CarmenWarning,
                     fontSize = 9.sp,
                 )
             }
@@ -595,6 +732,8 @@ private fun DrawScope.dibujarEscala(
     ancho: Float,
     alto: Float,
     paint: Paint,
+    color: Color,
+    sombra: Color,
 ) {
     val alturaMetros = GeoUtils.distanceMeters(
         proyeccion.meta.minLat,
@@ -605,7 +744,7 @@ private fun DrawScope.dibujarEscala(
     if (alturaMetros <= 0.0 || proyeccion.escala <= 0f) return
 
     val pxPorMetro = proyeccion.escala / alturaMetros.toFloat()
-    val objetivo = 96.dp.toPx() * pxPorMetro
+    val objetivo = 96.dp.toPx() / pxPorMetro
     val opciones = listOf(100, 200, 250, 500, 1000, 2000, 5000, 10000)
     val metros = opciones.lastOrNull { it <= objetivo } ?: opciones.first()
     val largo = metros * pxPorMetro
@@ -614,27 +753,27 @@ private fun DrawScope.dibujarEscala(
     val xInicio = xFin - largo
 
     drawLine(
-        color = Color.White.copy(alpha = 0.9f),
+        color = color,
         start = Offset(xInicio, y),
         end = Offset(xFin, y),
         strokeWidth = 2f,
     )
     drawLine(
-        color = Color.White.copy(alpha = 0.9f),
+        color = color,
         start = Offset(xInicio, y - 4.dp.toPx()),
         end = Offset(xInicio, y + 4.dp.toPx()),
         strokeWidth = 2f,
     )
     drawLine(
-        color = Color.White.copy(alpha = 0.9f),
+        color = color,
         start = Offset(xFin, y - 4.dp.toPx()),
         end = Offset(xFin, y + 4.dp.toPx()),
         strokeWidth = 2f,
     )
-    paint.color = Color.White.copy(alpha = 0.92f).toArgb()
+    paint.color = color.toArgb()
     paint.textAlign = Paint.Align.RIGHT
     paint.textSize = 9.sp.toPx()
-    paint.setShadowLayer(3f, 0f, 1f, Color.Black.toArgb())
+    paint.setShadowLayer(3f, 0f, 1f, sombra.toArgb())
     drawContext.canvas.nativeCanvas.drawText(
         if (metros >= 1000) "${metros / 1000} km" else "$metros m",
         xFin,
@@ -647,12 +786,101 @@ private fun DrawScope.dibujarEscala(
 /** Orden de dibujo: las calles locales quedan debajo de las avenidas. */
 private val ORDEN_VIALIDAD = listOf("residential", "tertiary", "secondary", "primary", "trunk")
 
-private fun colorVialidad(tipo: String): Color = when (tipo) {
-    "trunk" -> Color(0xFFE8B45E)
-    "primary" -> Color(0xFFD8A458)
-    "secondary" -> Color(0xFF9FB6C6)
-    "tertiary" -> Color(0xFF7C9BB2)
-    else -> Color(0xFF486176)
+/** Colores planos del mapa: negro AMOLED en oscuro y blanco en claro. */
+private class ColoresMapa(
+    val fondo: Color,
+    val agua: Color,
+    val costa: Color,
+    val etiqueta: Color,
+    val etiquetaFuerte: Color,
+    val sombraEtiqueta: Color,
+    val usuarioBorde: Color,
+    private val calles: Map<String, Color>,
+    private val callesLocales: Color,
+) {
+    fun vialidad(tipo: String): Color = calles[tipo] ?: callesLocales
+}
+
+private fun coloresMapa(oscuro: Boolean): ColoresMapa = if (oscuro) {
+    ColoresMapa(
+        fondo = Color(0xFF000000),
+        agua = Color(0xFF0A1F2E),
+        costa = Color(0xFF3E8FB8),
+        etiqueta = Color(0xFFD9D9D9),
+        etiquetaFuerte = Color.White,
+        sombraEtiqueta = Color.Black,
+        usuarioBorde = Color.White,
+        calles = mapOf(
+            "trunk" to Color(0xFFE8B45E),
+            "primary" to Color(0xFFD8A458),
+            "secondary" to Color(0xFF9A9A9A),
+            "tertiary" to Color(0xFF777777),
+        ),
+        callesLocales = Color(0xFF444444),
+    )
+} else {
+    ColoresMapa(
+        fondo = Color(0xFFFFFFFF),
+        agua = Color(0xFFCFE6F5),
+        costa = Color(0xFF4A93BD),
+        etiqueta = Color(0xFF2A2F35),
+        etiquetaFuerte = Color(0xFF111418),
+        sombraEtiqueta = Color.White,
+        usuarioBorde = Color(0xFF111418),
+        calles = mapOf(
+            "trunk" to Color(0xFFE09A2B),
+            "primary" to Color(0xFFEBB45E),
+            "secondary" to Color(0xFF8A9199),
+            "tertiary" to Color(0xFFA9AFB6),
+        ),
+        callesLocales = Color(0xFFD0D4D8),
+    )
+}
+
+@Composable
+private fun DescargaOfflineCard(
+    estado: MapaEstado,
+    hayInternet: Boolean,
+    onDescargar: () -> Unit,
+    onActualizar: () -> Unit,
+    onBorrar: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    CarmenCard(modifier = modifier) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                SectionLabel("Datos sin conexión")
+                Text(
+                    text = estado.mensaje ?: when {
+                        estado.descargando -> "Descargando mapa…"
+                        estado.consultando -> "Consultando datos en línea…"
+                        estado.hayDescarga -> "Mapa guardado en el dispositivo."
+                        estado.fuente == FuenteMapa.EN_LINEA && !hayInternet ->
+                            "Sin internet: último mapa en memoria; aún no está guardado."
+                        hayInternet -> "Descarga el mapa para usarlo sin internet."
+                        else -> "Sin internet: usando el mapa incluido."
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                    color = CarmenTextDim,
+                )
+            }
+            val ocupado = estado.descargando || estado.consultando
+            if (hayInternet && estado.fuente != FuenteMapa.EN_LINEA) {
+                TextButton(onClick = onActualizar, enabled = !ocupado) {
+                    Text("Reintentar")
+                }
+            }
+            if (estado.hayDescarga) {
+                TextButton(onClick = onBorrar, enabled = !ocupado) { Text("Borrar") }
+            }
+            TextButton(onClick = onDescargar, enabled = !ocupado && hayInternet) {
+                Text(if (estado.hayDescarga) "Actualizar" else "Descargar")
+            }
+        }
+    }
 }
 
 private fun anchoVialidad(tipo: String): Float = when (tipo) {
@@ -706,19 +934,23 @@ private fun construirPaths(mapa: MapaCarmen): MapPaths {
 }
 
 /** Proyeccion local equirectangular: suficiente para ~10 km urbanos. */
-private class ProyeccionMapa(
+internal class ProyeccionMapa(
     val width: Float,
     val height: Float,
     val meta: MapaMeta,
     val zoom: Float,
     val pan: Offset,
+    val centroLat: Double = meta.centroLat,
+    val centroLon: Double = meta.centroLon,
 ) {
     val aspectX: Float = relacionAspecto(meta)
     // Escala "cover": el mapa llena el recuadro y recorta los extremos.
     // En vertical se evita que la isla quede como una franja pequena.
     val escala: Float = max(width / aspectX, height * 0.94f) * zoom
-    val origenX: Float = width / 2f - (aspectX / 2f) * escala + pan.x
-    val origenY: Float = height / 2f - 0.5f * escala + pan.y
+    val origenX: Float = width / 2f -
+        (((centroLon - meta.minLon) / (meta.maxLon - meta.minLon)) * aspectX).toFloat() * escala + pan.x
+    val origenY: Float = height / 2f -
+        ((meta.maxLat - centroLat) / (meta.maxLat - meta.minLat)).toFloat() * escala + pan.y
 
     fun pantalla(lat: Double, lon: Double): Offset {
         val x = ((lon - meta.minLon) / (meta.maxLon - meta.minLon)) * aspectX
