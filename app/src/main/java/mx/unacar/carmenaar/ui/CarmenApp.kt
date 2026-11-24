@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,7 +37,7 @@ import mx.unacar.carmenaar.sensors.rememberOnline
 import mx.unacar.carmenaar.ui.theme.ModoTema
 import mx.unacar.carmenaar.domain.CarmenCoverage
 import mx.unacar.carmenaar.domain.GeoUtils
-import mx.unacar.carmenaar.domain.RiskEngine
+
 import mx.unacar.carmenaar.domain.ShelterLocator
 import mx.unacar.carmenaar.sensors.hasLocationPermission
 import mx.unacar.carmenaar.sensors.rememberCompassHeading
@@ -84,13 +86,10 @@ private fun CarmenApp(
     val enLinea = rememberOnline()
 
     var pantalla by rememberSaveable { mutableStateOf(Pantalla.INICIO.name) }
-    var escenarioId by rememberSaveable {
-        mutableStateOf(
-            dataset.escenarios.firstOrNull { it.id == "norte" }?.id
-                ?: dataset.escenarios.first().id,
-        )
+    var reintentoPreparacion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(enLinea, reintentoPreparacion) {
+        mapaEstado.prepararOffline(enLinea)
     }
-    var coloniaOverrideId by rememberSaveable { mutableStateOf<String?>(null) }
 
     var permisoUbicacion by remember { mutableStateOf(hasLocationPermission(context)) }
     val lanzadorPermisos = rememberLauncherForActivityResult(
@@ -156,9 +155,8 @@ private fun CarmenApp(
     )
     val heading by rememberCompassHeading()
 
-    val escenario = dataset.escenario(escenarioId)
 
-    // Colonia: seleccion manual > colonia mas cercana al GPS > Centro.
+    // Colonia cercana para etiquetas y consulta demostrativa sin señal; nunca sustituye al marcador GPS.
     val coloniaAuto = remember(ubicacion.lat, ubicacion.lon, dataset) {
         val lat = ubicacion.lat
         val lon = ubicacion.lon
@@ -172,25 +170,20 @@ private fun CarmenApp(
                 .minByOrNull { it.second }
         }
     }
-    val colonia = coloniaOverrideId?.let { dataset.colonia(it) }
-        ?: coloniaAuto?.first
-        ?: dataset.colonia("centro")
+    val colonia = coloniaAuto?.first ?: dataset.colonia("centro")
 
-    // Fuera del area de cobertura (emulador o viaje): se navega desde la colonia.
+    // La cobertura limita el catálogo, nunca debe sustituir una posición GPS real.
     val fueraDeArea = ubicacion.lat != null && ubicacion.lon != null &&
         !CarmenCoverage.dentroDelArea(ubicacion.lat, ubicacion.lon)
-    val usandoOrigenColonia = !ubicacion.hasFix || ubicacion.isStale ||
-        !ubicacion.permissionGranted || ubicacion.providersEnabled == false || fueraDeArea
+    val usandoOrigenColonia = !ubicacion.hasUsableFix
     val origenLat = if (usandoOrigenColonia) colonia.lat else ubicacion.lat!!
     val origenLon = if (usandoOrigenColonia) colonia.lon else ubicacion.lon!!
 
-    val riesgo = remember(escenario, colonia) {
-        RiskEngine.evaluar(escenario, colonia)
-    }
+
     val cercanos = remember(origenLat, origenLon, dataset) {
         ShelterLocator.ordenar(origenLat, origenLon, dataset.refugios)
     }
-    val cercano = cercanos.firstOrNull()
+    val cercano = if (ubicacion.hasUsableFix) cercanos.firstOrNull() else null
     val pantallaActual = runCatching { Pantalla.valueOf(pantalla) }.getOrDefault(Pantalla.INICIO)
 
     BackHandler(enabled = pantallaActual != Pantalla.INICIO) {
@@ -199,7 +192,6 @@ private fun CarmenApp(
 
     when (pantallaActual) {
         Pantalla.AR -> ArScreen(
-            riesgo = riesgo,
             cercano = cercano,
             heading = heading,
             origenEsReal = !usandoOrigenColonia,
@@ -214,16 +206,11 @@ private fun CarmenApp(
         ) {
             when (pantallaActual) {
                 Pantalla.INICIO -> HomeScreen(
-                    dataset = dataset,
-                    riesgo = riesgo,
-                    escenario = escenario,
-                    colonia = colonia,
                     ubicacion = ubicacion,
-                    usandoOrigenColonia = usandoOrigenColonia,
                     fueraDeArea = fueraDeArea,
                     heading = heading,
                     cercano = cercano,
-                    permisoUbicacion = ubicacion.permissionGranted,
+
                     onSolicitarUbicacion = {
                         lanzadorPermisos.launch(
                             arrayOf(
@@ -232,14 +219,14 @@ private fun CarmenApp(
                             ),
                         )
                     },
-                    onEscenarioChange = { escenarioId = it },
-                    onColoniaChange = { coloniaOverrideId = it },
+
                     onAbrirAr = { intentarAbrirAr() },
                     onAbrirMapa = { pantalla = Pantalla.MAPA.name },
                     onAbrirRadar = { pantalla = Pantalla.RADAR.name },
                     onAbrirRefugios = { pantalla = Pantalla.REFUGIOS.name },
                     onAbrirAcerca = { pantalla = Pantalla.ACERCA.name },
                     enLinea = enLinea,
+                    mapaOfflineListo = mapaEstado.hayDescarga,
                     modoTema = modoTema,
                     onModoTemaChange = onModoTemaChange,
                 )
@@ -248,9 +235,6 @@ private fun CarmenApp(
                     refugios = cercanos,
                     colonias = dataset.colonias,
                     coloniaActualId = colonia.id,
-                    origenLat = origenLat,
-                    origenLon = origenLon,
-                    origenEsReal = !usandoOrigenColonia,
                     heading = heading,
                     estado = mapaEstado,
                     ubicacion = ubicacion,
@@ -285,6 +269,29 @@ private fun CarmenApp(
                 Pantalla.AR, Pantalla.INICIO -> Unit
             }
         }
+    }
+
+    if (enLinea && !mapaEstado.hayDescarga) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Preparación offline obligatoria") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Se ha detectado internet. La app descarga y guarda el mapa de Carmen " +
+                        "automáticamente para poder orientarte después sin conexión. " +
+                        "Se usarán datos móviles si es tu conexión activa. No se puede omitir este paso.")
+                    if (mapaEstado.descargando || !mapaEstado.comprobado && mapaEstado.mensaje == null) {
+                        LinearProgressIndicator()
+                    }
+                    mapaEstado.mensaje?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                if (!mapaEstado.descargando && mapaEstado.mensaje != null) {
+                    TextButton(onClick = { reintentoPreparacion++ }) { Text("Reintentar descarga") }
+                }
+            },
+        )
     }
 
     if (arAviso != null) {

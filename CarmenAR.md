@@ -1,99 +1,113 @@
-# CarmenAR: Sistema Móvil de Realidad Aumentada para Prevención de Inundaciones y Evacuación
+# CarmenAR: orientación móvil hacia refugios con realidad aumentada
 
 **Proyecto final:** Innovación Local para I+D, avance semanas 1 y 2
-**Subtítulo:** Prototipos Tecnológicos para el Desarrollo Sostenible y Urbano de Ciudad del Carmen
+
+**Subtítulo académico:** Prototipos Tecnológicos para el Desarrollo Sostenible y Urbano de Ciudad del Carmen
+
 **Docente:** Dra. Elvia Elvira Morales Turrubiates
 
-> Nota de procedencia: este archivo es una conversión del PDF original. Solo se recibieron las páginas 1 y 2 de 3. El contenido de la página 3 (continuación de la sección 4, Arquitectura de Software, desde la Capa 3) no está incluido.
+> **Procedencia:** documento adaptado de la conversión de las páginas 1 y 2 de un PDF de tres páginas. La continuación original de arquitectura no fue recibida; las descripciones de implementación siguientes corresponden a la revisión de fuentes, no a una transcripción de esa página faltante.
+>
+> **Alcance revisado el 24 de noviembre de 2026:** el contexto original de prevención de inundaciones se mantiene como motivación académica, pero el prototipo actual se concentra en **orientación**. Se retiraron del flujo Inicio/AR la visualización volumétrica del agua, los escenarios de riesgo y el ajuste de tirante. Las líneas de cota son referencias al suelo y no predicen inundaciones. La validación final ejecutada por el agente terminó en `BUILD SUCCESSFUL` y 117 pruebas JVM sin fallos, errores ni omitidas. El APK final se reinstaló correctamente; esto no implica validación física de GPS o AR. Véanse [README.md](README.md) y [docs/VALIDACION.md](docs/VALIDACION.md).
 
-> **Alcance actual (23 de noviembre de 2026):** se conserva el contexto académico, corrigiendo las afirmaciones incompatibles con la implementación. El mapa es online-first (OpenStreetMap vía Overpass) con descarga y respaldo incluido; los refugios y el tirante son datos/simulaciones locales, no una predicción exacta ni oficial. Se reportó `BUILD SUCCESSFUL` al ejecutar pruebas JVM y build debug offline con el JBR de Android Studio. El agente instaló el APK debug en M2007J20CG con ARCore instalado (`adb install -r`: `Success`) y lanzó `MainActivity` con éxito; proceso vivo sin cierre observado en logs propios. El dump de UI mostró SystemUI/pantalla bloqueada: no se interactuó con mapa ni AR y no hubo pruebas físicas. La instalación y el arranque básico no equivalen a validación funcional o de campo. Las historias expresan objetivos, no capacidades operativas certificadas. Consultar [README.md](README.md) y [docs/VALIDACION.md](docs/VALIDACION.md) para funcionamiento, límites y pruebas pendientes.
+## 1. Ficha técnica
 
----
-
-## 1. Ficha técnica del sistema
-
-| Componente | Especificación |
+| Componente | Alcance actual |
 |---|---|
-| Nombre del proyecto | CarmenAR: aplicación nativa de realidad aumentada procedural para gestión de riesgos hidrometeorológicos y rutas a refugios temporales |
-| Problemática local | Ciudad del Carmen es una isla al nivel del mar, vulnerable a huracanes, marejadas ciclónicas y frentes fríos ("nortes"). Durante contingencias, la población desconoce el tirante de agua esperado en su calle y pierde orientación hacia los refugios temporales cuando colapsan el suministro eléctrico y las telecomunicaciones. |
-| Solución propuesta (MVP) | Prototipo Android que usa la cámara para representar un tirante local simulado mediante un volumen azul y señalética direccional flotante hacia refugios de referencia. El mapa consulta Overpass en tiempo de ejecución y permite descargar cartografía; cuenta con respaldo incluido. Escenarios y refugios son locales, sin actualización oficial en vivo. No es una predicción ni una herramienta validada para evacuación. |
-| Enfoque de desarrollo | Renderizado procedural por código, sin modelos 3D externos. Paquete menor a 15 MB y rendimiento en gama media son objetivos de diseño; tamaños actuales, consumo y rendimiento no revalidados. |
+| Nombre | CarmenAR, prototipo Android de orientación hacia refugios de referencia |
+| Problemática | Durante contingencias hidrometeorológicas en Ciudad del Carmen puede perderse la orientación y la conectividad; se busca explorar referencias visuales sencillas y cartografía local |
+| Solución implementada | Mapa vectorial, ubicación GPS/red real, brújula, catálogo local de refugios y orientación AR con flechas pequeñas y cotas relativas al suelo |
+| Preparación sin conexión | Al entrar con internet y sin descarga válida, descarga y guardado obligatorios del mapa; sin internet se permite el respaldo incluido y se prepara automáticamente al reconectar |
+| Lo que no hace | No representa agua, no calcula un pronóstico o alerta oficial, no confirma refugios habilitados y no calcula rutas transitables seguras |
+| Metas de diseño | Geometría procedural sin modelos 3D externos, legibilidad y uso en gama media; APK < 15 MB, rendimiento y consumo pendientes de revalidar |
 
-### Stack tecnológico (gratuito / open source)
+**Advertencia:** es un prototipo académico, no una herramienta de evacuación validada. Seguir las indicaciones de Protección Civil. La presencia de un inmueble en el catálogo no prueba disponibilidad, accesibilidad o seguridad actuales.
 
-- **Lenguaje y SDK:** Kotlin + Android Studio
-- **Motor AR:** Google ARCore + librería SceneView
-- **Datos y sensores locales:** JSON embebido (`refugios_carmen.json`) para refugios/escenarios demostrativos; ubicación GPS/red y brújula del dispositivo.
-- **Cartografía online-first:** OpenStreetMap mediante Overpass, copia descargable y extracto incluido (`mapa_carmen.json`), renderizados con Canvas y atribución ODbL. La consulta de cartografía no actualiza los refugios ni el tirante.
-- **Control de versiones:** GitHub
+### Stack y datos
 
----
+- Kotlin, Android Studio y Jetpack Compose.
+- ARCore y SceneView para cámara, planos y geometría procedural mediante `TubeNode` y nodos de transformación.
+- `LocationManager` para GPS/red y sensores del dispositivo para rumbo; cálculos locales de distancia y dirección.
+- `refugios_carmen.json` como catálogo local de referencia. Colonias objetivo: Playón, Aviación, Centro y Renovación; no hay selector de escenarios en Inicio.
+- OpenStreetMap vía Overpass para calles, costa y agua cartográfica; copia privada persistente y `mapa_carmen.json` incluido como respaldo. Renderizado Canvas, sin teselas.
+- `RiskEngine` y los escenarios del JSON se conservan por compatibilidad histórica, **no como simulación activa de Inicio/AR**. No deben interpretarse como pronóstico ni como una función vigente de agua.
 
-## 2. Justificación e impacto social y urbano
+## 2. Justificación e impacto esperado
 
-A diferencia de las aplicaciones web tradicionales o los mapas estáticos, que requieren conexión de datos activa y capacidad de interpretación cartográfica bajo estrés, CarmenAR traduce datos técnicos de riesgo en referencias visuales inmediatas sobre el mundo real.
+La propuesta explora si una dirección visual sencilla puede ayudar a comprender la orientación hacia una sede de referencia cuando interpretar un mapa resulta difícil. Es una hipótesis de diseño: no se ha demostrado que reduzca tiempos de evacuación, errores, batería o costos operativos.
 
-El respaldo cartográfico incluido o descargado y los escenarios/refugios locales permiten explorar el prototipo sin conexión, mientras que el mapa prioriza datos en línea cuando los obtiene. GPS, brújula y AR dependen del equipo, permisos y entorno; la preparación de ARCore puede requerir internet. Se propone apoyar la comprensión del riesgo en Playón, Aviación, Centro y Renovación, sin afirmar que resuelva una contingencia real ni sustituya indicaciones de Protección Civil.
+La cartografía incluida permite abrir el prototipo sin red. Si se dispone de internet y falta una copia descargada válida, la app exige prepararla antes de continuar; así la disponibilidad offline no depende de que la persona recuerde pulsar un botón opcional. Una copia válida evita consultas automáticas repetidas en arranques posteriores. Esto no garantiza actualidad permanente del mapa ni elimina las dependencias de batería, GPS, permisos y ARCore.
 
-### Ventaja técnica del renderizado procedural
+La señalética AR conserva una escala local pequeña: dos flechas de **25 × 25 cm**, sin ampliarlas según los kilómetros al refugio, y una regla de **1 m** con cotas a **0, 0,5 y 1 m** respecto al plano elegido. No son niveles de agua ni cotas sobre el nivel del mar. El nombre completo, distancia y rumbo se presentan en un HUD de alto contraste y desplazable, en lugar de grandes rótulos 3D. La escala nominal y la legibilidad requieren comprobación física.
 
-Al generar las mallas geométricas (nivel de agua, líneas de cota y flechas orientativas) mediante Kotlin sobre ARCore se evita cargar modelos 3D externos. El ahorro de batería, memoria y tiempo de arranque es una motivación de diseño, no un resultado medido para los cambios actuales.
+## 3. Historias de usuario ajustadas al alcance
 
----
+### HU-01: Orientación comprensible
 
-## 3. Historias de usuario (metodología ágil)
+Como habitante de Carmen, quiero consultar el estado de mi ubicación y una dirección hacia un refugio del catálogo para comprender dónde está. Inicio/AR deben esperar un fix utilizable antes de presentar un refugio como cercano a mi posición; no deben sustituir mi GPS por una colonia.
 
-### HU-01: Habitante de zona vulnerable
-Como habitante de una colonia con riesgo de inundación (ej. Col. Playón o Aviación), quiero visualizar con la cámara una altura de agua simulada para comprender escenarios. En el prototipo este valor no permite decidir una evacuación real; deben seguirse las indicaciones oficiales.
+### HU-02: Cámara y referencias pequeñas
 
-### HU-02: Ciudadano en evacuación
-Como usuario del prototipo, quiero ver indicadores direccionales flotantes y distancia al refugio de referencia más cercano. La implementación muestra flechas a 1.15 m y letrero a 1.55 m sobre el plano fijado; no calcula una ruta transitable ni evita calles anegadas.
+Como usuario del prototipo, quiero ver flechas pequeñas hacia el refugio y leer su nombre completo, distancia y rumbo sin que la geometría o el texto tapen toda la cámara. Quiero poder fijar/reubicar el suelo y recalibrar el rumbo. Las cotas solo me dan una referencia geométrica; no representan una inundación ni una ruta segura.
 
-### HU-03: Usuario sin conectividad
-Como usuario sin conectividad, quiero consultar el mapa incluido o previamente descargado, refugios locales y escenarios demostrativos. La actualización de cartografía necesita internet; la dirección al refugio no es una ruta vial segura. El móvil necesita batería y, para AR, servicios compatibles previamente preparados.
+### HU-03: Preparación offline obligatoria
 
-### HU-04: Personal de Protección Civil
-Como elemento de Protección Civil municipal, quiero contar con una herramienta móvil gratuita, ligera y distribuible vía APK, para agilizar la evacuación preventiva y reducir costos operativos en rescates.
+Como usuario, quiero que al entrar con internet la app descargue y guarde automáticamente el mapa si falta una copia válida. El modal no debe permitir omitir el paso; ante fallo debe ofrecer reintento. Si entro sin internet, quiero poder usar el mapa incluido y que la preparación pendiente se active al recuperar conexión. El aviso debe informar del posible consumo de datos móviles.
 
----
+### HU-04: Posición real y cobertura limitada
 
-## 4. Arquitectura de software (nativa, mapa online-first con respaldo local)
+Como usuario en movimiento, quiero que el marcador y las distancias sigan mis fixes reales, incluso fuera de Carmen. Quiero distinguir entre seguir GPS, consultar Carmen y mover el mapa manualmente. Un aviso debe explicar que el catálogo solo contiene refugios de Carmen; no debe fingir que estoy allí ni que existen refugios de mi ciudad actual en ese catálogo.
 
-El sistema sigue una arquitectura modular de tres capas. El renderizado y los cálculos demostrativos son locales; la consulta de cartografía depende de Overpass y de la red, con respaldo descargado o incluido ante fallos. No elimina toda latencia ni dependencia externa.
+### HU-05: Evaluación institucional futura
 
-### Capa 1: Sensores y entrada de hardware (Android OS)
-Captura de vídeo (cámara), planos horizontales (ARCore), rumbo de cámara/brújula y ubicación GPS/red. La ubicación se escucha solo con la app visible; muestras de más de 2 min no se aceptan como nuevas, y una muestra de peor precisión puede aceptarse si es al menos 10 s posterior a la última aceptada. El mapa conserva la posición real incluso fuera del extracto, con aviso y controles C/◎; los cálculos pueden usar una colonia como origen demostrativo.
+Como personal de Protección Civil, quiero evaluar procedencia, límites, legibilidad y precisión del prototipo antes de considerar cualquier uso. La gratuidad del código/datos no certifica operación ni infraestructura de producción sin costo.
 
-↓ *Procesamiento local en Kotlin*
+## 4. Arquitectura y funcionamiento
 
-### Capa 2: Lógica de negocio y datos embebidos (Core App)
-- Consulta a `refugios_carmen.json` (escenarios, cotas y refugios de referencia locales y demostrativos, no vigencia operativa).
-- Cartografía desde Overpass, descarga privada o asset incluido; Descargar/Actualizar consulta y guarda datos frescos, Borrar elimina solo la descarga. La red tiene un límite total de 55 s; la cancelación al salir del mapa se propaga y los flags se liberan en `finally` para permitir volver sin quedar conectando.
-- Selección automática del refugio del catálogo local más cercano a cada posición GPS/red válida: distancia Haversine en línea recta y rumbo. Inicio/AR se actualizan; mapa/radar siguen al más cercano salvo consulta manual, que se abandona con Automático. Sin fix válido en cobertura, la referencia se etiqueta como demo desde colonia.
-- Parametrización de la altura del tirante de agua.
+### Capa 1: sensores y conectividad Android
 
-↓ *Generación procedural de geometría*
+- Cámara y planos horizontales mediante ARCore; la persona debe confirmar el piso real, porque una mesa también puede detectarse como plano.
+- GPS/red solo con la app visible. En API 30+ se añade adquisición puntual con `getCurrentLocation` y espera de 20 s, sin detener las actualizaciones continuas disponibles. No es una garantía de fix en ese plazo.
+- Política de muestras: reloj monotónico, rechazo de muestras de más de 2 min y aceptación de menor precisión si la muestra es al menos 10 s posterior a la anterior aceptada.
+- Estado de permisos, precisión, antigüedad y proveedores visible; acceso a ajustes GPS/permisos y revalidación al volver.
+- Internet requiere `INTERNET` y `VALIDATED`; una red conectada o un portal cautivo no bastan. No certifica disponibilidad de Overpass.
 
-### Capa 3: Presentación y renderizado local (Android UI + SceneView)
+### Capa 2: datos y lógica local
 
-- Interfaz Jetpack Compose con Auto, Claro (blanco) y Oscuro (negro AMOLED), preferencia persistida y paleta plana sin degradados; no es la antigua base azul.
-- Pantallas: riesgo/escenarios, mapa vectorial, refugios cercanos, radar-brújula 2D, metodología y AR.
-- Vista `ARSceneView`: calibración entre rumbo de cámara/brújula y mundo AR mirando al horizonte, con quietud de al menos 1,2 s y ventana angular de 3° en ambos; superar el umbral reinicia la espera. Mira central y botón Fijar suelo explícito. ARCore no distingue una mesa del piso: debe elegirse el suelo real. Reubicar cambia la colocación y Calibrar rumbo reinicia la calibración de orientación; se informan errores de sesión y seguimiento. Una sesión nueva reinicia ancla/norte/calibración; al reanudar sesión se limpia el error mostrado, sin garantizar recuperación del tracking.
-- Geometría procedural mediante `CubeNode`, `PlaneNode`, `TubeNode`, `TextNode` y `Node`; no se cargan modelos 3D externos.
-- Volumen azul, superficie y línea de cota según tirante simulado, ajustable entre 0 y 3 m; a cero no se generan volumen ni superficie de agua, aunque permanecen referencias. La tapa usa `PlaneNode` con tamaño XZ y componente Y de tamaño cero: la normal no modifica por sí sola los vértices. Horizontalidad y escala aún no comprobadas físicamente.
-- Chevrones de evacuación y etiquetas flotantes orientadas hacia el refugio temporal más cercano.
-- HUD de composición sobre la cámara con distancia, rumbo, nivel de alerta y ajuste visual del tirante.
-- Modo alternativo 2D para equipos sin ARCore o sin permisos de cámara.
+- `DatasetRepository` carga refugios y colonias locales. `ShelterLocator` ordena por distancia Haversine y calcula rumbo, no ruta vial.
+- Con un fix utilizable se usa la posición real, también fuera del radio de cobertura de 80 km. Ese radio solo motiva una advertencia sobre el catálogo.
+- Inicio/AR no ofrecen destino actual sin fix utilizable; el mapa admite consulta manual sin fingir distancia actual. **En las fuentes revisadas, radar/listado todavía conservan un ranking de colonia sin fix y lo etiquetan como demostración.** No equivale a ubicación real; no hay selector de colonia en el nuevo Inicio.
+- `MapaEstado.iniciar` valida la copia privada local y usa el asset si falta o está corrupta. `MapRepository` exige límites finitos en rangos geográficos válidos, mínimos menores que máximos, centro finito dentro de la caja, coordenadas válidas y calles dibujables. La existencia del archivo o un JSON sintácticamente correcto no acreditan preparación.
+- La raíz llama a `prepararOffline` al entrar y al cambiar la conectividad. Con internet y sin copia válida, se consulta y persiste antes de declarar el mapa listo. Fallar en guardar tampoco completa el paso.
+- El modal es obligatorio, sin omitir ni descartar; ante fallo muestra reintento. Sin internet se permite el mapa incluido; al reconectar vuelve la preparación pendiente. Una descarga válida persiste y evita consultas automáticas repetidas tras reiniciar.
+- La interfaz del mapa solo ofrece **Actualizar** cuando hay copia lista, no descarga inicial opcional ni borrado. La actualización consulta datos frescos y reemplaza la copia mediante temporal/movimiento atómico, preservando la anterior ante fallo.
+- La preparación pertenece a la app, no a la visita al mapa. Un mutex cubre la preparación completa: la reconexión durante un guardado cancelado espera al `finally` anterior y revalida el archivo, evitando dejar atascado el bloqueo obligatorio; hay un test controlado para esa carrera. No es un servicio garantizado si Android mata el proceso. La cancelación libera estados; la operación de red tiene límite total de 55 s, no un SLA de todo el flujo.
 
----
+### Capa 3: presentación y AR
 
-## Resumen para contexto rápido
+- Inicio orientado a ubicación/refugio, mapa, radar, catálogo, información de fuentes y cámara; temas Auto, Claro y Oscuro AMOLED. `AboutScreen` está reescrito para orientación, fuentes y preparación offline obligatoria, sin la explicación residual del modelo de agua.
+- Mapa con marcador real incluso fuera del extracto, precisión y avisos de antigüedad. **◎** sigue GPS, **C** muestra Carmen; paneo con un dedo suspende seguimiento y pinza con dos dedos aplica zoom sin paneo incidental.
+- AR: mirar al horizonte y mantener rumbo/cámara estables al menos 1,2 s dentro de 3° para calibrar; apuntar la mira al piso y confirmar **Fijar suelo**.
+- Geometría ligera de escala fija: flechas y cotas celestes relativas al anclaje. Sin volumen/superficie de agua, ajuste de tirante ni letreros 3D gigantes.
+- HUD desplazable de alto contraste con nombre completo, distancia en línea recta, rumbo, giro y estado de tracking. **Reubicar suelo** y **Recalibrar rumbo** son acciones distintas.
+- Se oculta la geometría al perder tracking de cámara/ancla o ante error. Una sesión nueva reinicia ancla y norte. Equipos sin ARCore o sin permiso de cámara conservan las vistas 2D.
 
-- **Qué es:** prototipo Android de AR con tirante simulado local, refugios de referencia y mapa online-first con respaldo offline. Pruebas JVM/build debug e instalación/arranque básico reportados con éxito; mapa/AR sin interacción por pantalla bloqueada, pruebas físicas pendientes. Sin predicción exacta ni validación operativa.
-- **Pruebas:** 75 pruebas JVM aprobadas, incluidos ocho casos de alineación/estabilidad AR y cuatro de proyección del mapa; no prueban hardware. Lint debug: 0 errores, 9 avisos y 3 sugerencias. Detalle en [docs/VALIDACION.md](docs/VALIDACION.md).
-- **Tecnología:** Kotlin, Android Studio, ARCore, SceneView, Compose Canvas, Overpass/OpenStreetMap, JSON local, GPS/red y brújula, GitHub.
-- **Datos clave:** `refugios_carmen.json` (escenarios/cotas/refugios demostrativos), `mapa_carmen.json` y copia cartográfica descargable. Overpass actualiza únicamente calles, costa y agua.
-- **Costos y condiciones:** la integración pública actual no requiere clave de pago ni cobra por consulta; puede consumir datos móviles. OSM exige atribución/ODbL. Overpass público tiene cuotas y no es backend garantizado para una app masiva: producción requiere planificar caché/distribución/alojamiento o proveedor con posibles costos. Fuentes oficiales y privacidad en [README.md](README.md).
-- **Colonias objetivo:** Playón, Aviación, Centro, Renovación.
-- **Usuarios:** habitantes de zonas vulnerables y personal de Protección Civil.
-- **Objetivos de diseño:** APK < 15 MB y gama media, pendientes de revalidación; renderizado procedural sin modelos 3D externos. Los resultados de instalación, hardware y pruebas deben registrarse en [docs/VALIDACION.md](docs/VALIDACION.md).
+## 5. Fuentes, costos y privacidad
+
+**© OpenStreetMap contributors · ODbL.** La consulta HTTPS a Overpass usa una caja fija de Carmen, no envía el GPS del usuario ni imágenes de cámara. El servidor sí recibe IP/conexión. La descarga obligatoria puede consumir datos móviles y almacenamiento; el aviso no ofrece omitirla mientras se detecta internet y falta una copia válida.
+
+La integración pública no configura clave de pago ni facturación por consulta, pero no es ilimitada ni garantizada. Overpass público tiene cuotas y restricciones para uso masivo: antes de producción se necesitan decisiones de caché/distribución propia, alojamiento o proveedor, con posibles costos. La cartografía no actualiza sedes ni datos oficiales.
+
+Referencias: [licencia OSM/ODbL](https://www.openstreetmap.org/copyright), [política Overpass](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html). Revisarlas antes de publicar; no se ha cotizado infraestructura de producción.
+
+## 6. Evidencia y pendientes
+
+El registro anterior informa pruebas JVM/build debug exitosos e instalación/arranque básico en M2007J20CG con ARCore. El dump mostró SystemUI/pantalla bloqueada: **no se interactuó con mapa/AR ni se hicieron pruebas físicas**. Es evidencia histórica anterior a la retirada del agua y a los cambios de GPS/preparación offline, no validación actual.
+
+**Validación ejecutada por el agente:** el comando final `:app:testDebugUnitTest :app:assembleDebug :app:lintDebug --offline --console=plain`, con el JBR de Android Studio, terminó en **`BUILD SUCCESSFUL`: 117 pruebas, 0 fallos, 0 errores y 0 omitidas**. Incluye casos de alineación/geometría AR, fix utilizable, proyección/gestos del mapa, preparación/cancelación y validación cartográfica. Resultado confirmado de Lint: **0 errores, 9 avisos y 3 sugerencias**. Desglose y comando exacto en [VALIDACION.md](docs/VALIDACION.md).
+
+El agente instaló un debug de esta revisión **antes de los últimos ajustes** y lo lanzó mediante `am start` con éxito en el teléfono conectado. UIAutomator agotó 20 s al obtener el dump y no permitió interacción. Posteriormente, **el APK de la compilación final se reinstaló con éxito mediante `adb install -r`**. No se verificaron la apertura de ese APK final ni el funcionamiento físico de GPS/AR. No confundir el timeout de este intento con el registro histórico de pantalla bloqueada.
+
+Release, tamaños y consumos actuales siguen pendientes de medir. La variante release usa firma debug y no es una publicación operativa preparada.
+
+Antes de cualquier uso real deben completarse [las pruebas manuales](docs/VALIDACION.md), validar el catálogo con Protección Civil, medir escala/rumbo AR, seguimiento GPS, accesibilidad y consumos, y resolver distribución cartográfica y firma de producción. Las historias anteriores son criterios de evaluación, no capacidades certificadas.

@@ -3,9 +3,9 @@ package mx.unacar.carmenaar.domain
 /**
  * Limites del area de cobertura del prototipo.
  *
- * Si el GPS entrega una posicion muy lejana (emulador, viaje fuera del municipio)
- * la app no debe afirmar que el "refugio mas cercano" esta a miles de kilometros:
- * en ese caso se usa el centro de la colonia seleccionada como origen de la ruta.
+ * Fuera de esta zona se advierte que el catálogo solo contiene sedes de Carmen.
+ * Nunca se sustituye una posición GPS válida por el centro de una colonia:
+ * cobertura del catálogo y posición real son conceptos independientes.
  */
 object CarmenCoverage {
 

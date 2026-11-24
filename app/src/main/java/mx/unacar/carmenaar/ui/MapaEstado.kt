@@ -12,6 +12,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import mx.unacar.carmenaar.data.ErrorHttpMapa
 import mx.unacar.carmenaar.data.FuenteMapa
 import mx.unacar.carmenaar.data.MapRepository
@@ -20,9 +22,9 @@ import org.json.JSONException
 
 /**
  * Estado compartido entre visitas; sus operaciones se invocan desde el hilo de UI.
- * Muestra primero el fallback local y conserva el ultimo mapa valido si falla la red.
- * La pantalla es dueña de las coroutines: salir cancela sin publicar un error, y
- * volver reintenta la consulta inicial si no llego a completarse con exito.
+ * Carga el respaldo local y prepara obligatoriamente una copia offline al disponer
+ * de internet. La preparación pertenece a CarmenApp, no a la pantalla del mapa:
+ * navegar no interrumpe el guardado. Toda consulta remota se persiste antes de usarla.
  */
 @Stable
 class MapaEstado internal constructor(
@@ -39,45 +41,42 @@ class MapaEstado internal constructor(
         private set
     var descargando by mutableStateOf(false)
         private set
-    var hayDescarga by mutableStateOf(repo.hayDescarga())
+    var hayDescarga by mutableStateOf(false)
         private set
     var mensaje by mutableStateOf<String?>(null)
         private set
     var errorLocal by mutableStateOf<String?>(null)
         private set
 
-    private var iniciado = false
+    var comprobado by mutableStateOf(false)
+        private set
+    private val inicioMutex = Mutex()
+    private val preparacionMutex = Mutex()
 
-    /** Una consulta exitosa se conserva; fallos y cancelaciones permiten reentrada. */
-    suspend fun iniciar() {
-        if (!iniciado) reintentar()
-    }
-
-    suspend fun reintentar() {
-        if (consultando || descargando) return
-        consultando = true
-        mensaje = null
-        try {
-            if (mapa == null) cargarLocal()
-            val descarga = repo.fetchOnline().getOrThrow()
-            mapa = descarga.mapa
-            fuente = FuenteMapa.EN_LINEA
-            errorLocal = null
-            iniciado = true
-        } catch (cancelacion: CancellationException) {
-            throw cancelacion
-        } catch (error: Exception) {
-            mensaje = "${describirError(error)} ${fallbackActual()}"
-        } finally {
-            consultando = false
+    /** Lee y valida el archivo privado, no basta con que exista un nombre de archivo. */
+    suspend fun iniciar() = inicioMutex.withLock {
+        if (!comprobado) {
+            cargarLocal()
+            comprobado = true
         }
     }
+
+    suspend fun prepararOffline(hayInternet: Boolean) = preparacionMutex.withLock {
+        // Una reconexión espera el finally de la preparación cancelada y vuelve a
+        // validar el archivo: el guardado IO puede acabar después de perder la red.
+        iniciar()
+        if (comprobado && hayInternet && !hayDescarga) descargar()
+    }
+
+    /** No existe consulta efímera: reintentar también guarda para uso offline. */
+    suspend fun reintentar() = descargar()
 
     private suspend fun cargarLocal() {
         withContext(io) { repo.loadLocal() }.fold(
             onSuccess = { (datos, origen) ->
                 mapa = datos
                 fuente = origen
+                hayDescarga = origen == FuenteMapa.DESCARGADO
                 errorLocal = null
             },
             onFailure = { errorLocal = it.message ?: "Error al leer el mapa local" },
@@ -86,8 +85,10 @@ class MapaEstado internal constructor(
 
     /** Descargar y Actualizar siempre consultan datos frescos antes de guardar. */
     suspend fun descargar() {
+        iniciar()
         if (consultando || descargando) return
         descargando = true
+        consultando = true
         mensaje = null
         var guardando = false
         try {
@@ -97,7 +98,8 @@ class MapaEstado internal constructor(
             mapa = descarga.mapa
             fuente = FuenteMapa.EN_LINEA
             errorLocal = null
-            iniciado = true
+            comprobado = true
+            hayDescarga = true
             mensaje = "Mapa guardado: ya está disponible sin conexión."
         } catch (cancelacion: CancellationException) {
             throw cancelacion
@@ -108,8 +110,9 @@ class MapaEstado internal constructor(
                 "No se pudo descargar: ${describirError(error)} ${fallbackActual()}"
             }
         } finally {
-            // Una escritura puede haber terminado justo cuando se cancelo withContext.
-            hayDescarga = repo.hayDescarga()
+            // Si se canceló durante el guardado, volver a validar al reentrar.
+            if (!hayDescarga) comprobado = false
+            consultando = false
             descargando = false
         }
     }
@@ -117,7 +120,7 @@ class MapaEstado internal constructor(
     suspend fun borrarDescarga() {
         if (consultando || descargando) return
         withContext(io) { repo.borrarDescarga() }
-        hayDescarga = repo.hayDescarga()
+        hayDescarga = false
         mensaje = "Descarga eliminada."
         if (fuente == FuenteMapa.DESCARGADO) cargarLocal()
     }

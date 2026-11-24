@@ -58,7 +58,19 @@ class ArAlignmentTest {
         assertEquals(0f, calibration.sample(1f, 1f, 1_200_000_000L)!!, 0.001f)
     }
 
-    @Test fun soportaTodoElRangoDelModelo() {
-        assertEquals(3f, ArAlignment.MAX_DEPTH_METERS, 0f)
+    @Test fun calibracionReiniciaSiRetrocedeElReloj() {
+        val calibration = ArHeadingCalibration()
+        calibration.sample(0f, 90f, 2_000_000_000L)
+        assertEquals(null, calibration.sample(0f, 90f, 1_000_000_000L))
+        assertEquals(null, calibration.sample(0f, 90f, 2_000_000_000L))
+        assertEquals(270f, calibration.sample(0f, 90f, 2_200_000_000L)!!, 0.001f)
+    }
+
+    @Test fun rotacionDeFlechaRespetaLosCuatroRumbos() {
+        assertEquals(0f, ArAlignment.targetRotation(0f, 0.0), 0.001f)
+        assertEquals(-90f, ArAlignment.targetRotation(0f, 90.0), 0.001f)
+        assertEquals(-180f, ArAlignment.targetRotation(0f, 180.0), 0.001f)
+        assertEquals(-270f, ArAlignment.targetRotation(0f, 270.0), 0.001f)
+        assertEquals(-90f, ArAlignment.targetRotation(350f, 100.0), 0.001f)
     }
 }

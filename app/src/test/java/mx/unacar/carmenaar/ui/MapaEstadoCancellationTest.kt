@@ -7,12 +7,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import mx.unacar.carmenaar.data.ErrorHttpMapa
 import mx.unacar.carmenaar.data.FuenteMapa
 import mx.unacar.carmenaar.data.MapRepository
@@ -40,20 +42,30 @@ class MapaEstadoCancellationTest {
             }
             raw
         })
-        val tarea = launch { estado.iniciar() }
-        withTimeout(5_000) { consultada.await() }
-        assertTrue(estado.consultando)
-        assertNotNull(estado.mapa)
-        tarea.cancelAndJoin()
+        val tarea = launch { estado.prepararOffline(hayInternet = true) }
+        try {
+            withTimeout(5_000) { consultada.await() }
+            assertTrue(estado.consultando)
+            assertTrue(estado.descargando)
+            assertNotNull(estado.mapa)
+        } finally {
+            tarea.cancelAndJoin()
+        }
         assertFalse(estado.consultando)
+        assertFalse(estado.descargando)
+        assertFalse(estado.comprobado)
+        assertFalse(estado.hayDescarga)
         assertNull(estado.mensaje)
         assertEquals(FuenteMapa.INCLUIDO, estado.fuente)
 
-        estado.iniciar()
+        estado.prepararOffline(hayInternet = true)
         assertEquals(2, llamadas)
         assertEquals(FuenteMapa.EN_LINEA, estado.fuente)
-        estado.iniciar()
-        assertEquals("Una consulta exitosa no se repite al volver", 2, llamadas)
+        assertTrue(estado.hayDescarga)
+        assertTrue(estado.comprobado)
+        assertEquals(raw, File(temporal.root, MapRepository.DOWNLOAD_NAME).readText())
+        estado.prepararOffline(hayInternet = true)
+        assertEquals("Una preparación exitosa no se repite al volver", 2, llamadas)
         estado.reintentar()
         assertEquals(3, llamadas)
     }
@@ -77,25 +89,39 @@ class MapaEstadoCancellationTest {
         }
         tarea.join()
         assertFalse(estado.consultando)
+        assertFalse(estado.descargando)
+        assertFalse(estado.comprobado)
         assertNull(estado.mensaje)
         estado.iniciar()
-        assertEquals(FuenteMapa.EN_LINEA, estado.fuente)
+        assertTrue(estado.comprobado)
+        assertFalse(estado.hayDescarga)
+        assertEquals(FuenteMapa.INCLUIDO, estado.fuente)
     }
 
     @Test(timeout = 10_000)
-    fun falloConservaDescargaYPermiteReintentoAlVolver() = runBlocking {
-        val repo = repo { throw SocketTimeoutException() }
+    fun timeoutConservaDescargaYPermiteReintentoExplicito() = runBlocking {
+        var llamadas = 0
+        val repo = repo { llamadas++; throw SocketTimeoutException() }
         repo.guardarDescarga(raw)
         val estado = estado(repo)
         estado.iniciar()
         val mapa = estado.mapa
+        estado.reintentar()
+        assertEquals(1, llamadas)
         assertFalse(estado.consultando)
+        assertFalse(estado.descargando)
+        assertTrue(estado.comprobado)
         assertEquals(FuenteMapa.DESCARGADO, estado.fuente)
         assertTrue(estado.mensaje!!.contains("tiempo de espera"))
         assertTrue(estado.mensaje!!.contains("datos descargados"))
-        estado.iniciar()
+        estado.prepararOffline(hayInternet = true)
+        assertEquals(1, llamadas)
         assertSame(mapa, estado.mapa)
         assertTrue(estado.hayDescarga)
+        assertEquals(raw, File(temporal.root, MapRepository.DOWNLOAD_NAME).readText())
+        estado.reintentar()
+        assertEquals(2, llamadas)
+        assertSame(mapa, estado.mapa)
     }
 
     @Test(timeout = 10_000)
@@ -109,16 +135,25 @@ class MapaEstadoCancellationTest {
             }
             raw
         })
-        val tarea = launch { estado.descargar() }
-        withTimeout(5_000) { consultada.await() }
-        assertTrue(estado.descargando)
-        tarea.cancelAndJoin()
+        val tarea = launch { estado.reintentar() }
+        try {
+            withTimeout(5_000) { consultada.await() }
+            assertTrue(estado.consultando)
+            assertTrue(estado.descargando)
+        } finally {
+            tarea.cancelAndJoin()
+        }
+        assertFalse(estado.consultando)
         assertFalse(estado.descargando)
+        assertFalse(estado.comprobado)
         assertNull(estado.mensaje)
         assertFalse(estado.hayDescarga)
+        assertFalse(File(temporal.root, MapRepository.DOWNLOAD_NAME).exists())
         cancelar = false
-        estado.descargar()
+        estado.reintentar()
         assertTrue(estado.hayDescarga)
+        assertTrue(estado.comprobado)
+        assertEquals(raw, File(temporal.root, MapRepository.DOWNLOAD_NAME).readText())
     }
 
     @Test(timeout = 10_000)
@@ -130,8 +165,10 @@ class MapaEstadoCancellationTest {
             }.toString()
         }
         val estado = estado(repo)
-        estado.iniciar()
-        estado.descargar()
+        estado.prepararOffline(hayInternet = true)
+        assertEquals(1, version)
+        assertEquals("revision-1", repo.loadLocal().getOrThrow().first.meta.fecha)
+        estado.reintentar()
         assertEquals(2, version)
         assertEquals("revision-2", repo.loadLocal().getOrThrow().first.meta.fecha)
         estado.descargar()
@@ -154,6 +191,8 @@ class MapaEstadoCancellationTest {
         assertSame(mapa, estado.mapa)
         assertEquals(previo, archivo.readText())
         assertTrue(estado.hayDescarga)
+        assertTrue(estado.comprobado)
+        assertFalse(estado.consultando)
         assertFalse(estado.descargando)
         assertTrue(estado.mensaje!!.contains("HTTP 503"))
         assertTrue(estado.mensaje!!.contains("último mapa"))
@@ -168,36 +207,114 @@ class MapaEstadoCancellationTest {
             consultada.complete(Unit)
             awaitCancellation()
         })
-        val tarea = launch { estado.iniciar() }
-        withTimeout(5_000) { consultada.await() }
-        estado.iniciar()
-        estado.reintentar()
-        estado.descargar()
-        assertEquals(1, llamadas)
+        val tarea = launch { estado.prepararOffline(hayInternet = true) }
+        val duplicada = launch(start = CoroutineStart.LAZY) {
+            estado.prepararOffline(hayInternet = true)
+        }
+        try {
+            withTimeout(5_000) { consultada.await() }
+            estado.iniciar()
+            duplicada.start()
+            yield()
+            assertTrue(duplicada.isActive)
+            assertFalse(duplicada.isCompleted)
+            estado.reintentar()
+            estado.descargar()
+            assertEquals(1, llamadas)
+            assertTrue(estado.consultando)
+            assertTrue(estado.descargando)
+        } finally {
+            duplicada.cancelAndJoin()
+            tarea.cancelAndJoin()
+        }
+        assertFalse(estado.consultando)
         assertFalse(estado.descargando)
-        tarea.cancelAndJoin()
+        assertFalse(estado.comprobado)
     }
 
     @Test(timeout = 10_000)
     fun noAfirmaQueHayFallbackSiNoExisteMapa() = runBlocking {
         val repo = MapRepository(temporal.root, { throw IOException("Asset ilegible") }, { raw })
         val estado = estado(repo)
-        estado.iniciar()
+        estado.prepararOffline(hayInternet = true)
         assertNull(estado.mapa)
+        assertFalse(estado.hayDescarga)
+        assertFalse(estado.comprobado)
         assertEquals("Asset ilegible", estado.errorLocal)
         assertTrue(estado.mensaje!!.contains("No hay un mapa disponible"))
         assertFalse(estado.consultando)
+        assertFalse(estado.descargando)
     }
 
     @Test(timeout = 10_000)
     fun cancelacionExplicitaDelRepositorioSePropaga() = runBlocking {
         val estado = estado(repo { throw CancellationException("Pantalla cerrada") })
         try {
-            estado.iniciar()
+            estado.prepararOffline(hayInternet = true)
             fail("Debe propagar CancellationException")
-        } catch (_: CancellationException) {
+        } catch (error: CancellationException) {
+            assertEquals("Pantalla cerrada", error.message)
             assertFalse(estado.consultando)
+            assertFalse(estado.descargando)
+            assertFalse(estado.comprobado)
+            assertFalse(estado.hayDescarga)
             assertNull(estado.mensaje)
         }
+    }
+
+    @Test(timeout = 10_000)
+    fun falloDeEscrituraNoMarcaPreparacionYPermiteReintentar() = runBlocking {
+        var llamadas = 0
+        val repo = repo { llamadas++; raw }
+        val estado = estado(repo)
+        val bloqueo = File(temporal.root, "${MapRepository.DOWNLOAD_NAME}.tmp")
+        assertTrue(bloqueo.mkdir())
+        estado.prepararOffline(hayInternet = true)
+        assertEquals(1, llamadas)
+        assertNotNull(estado.mapa)
+        assertEquals(FuenteMapa.INCLUIDO, estado.fuente)
+        assertFalse(estado.hayDescarga)
+        assertFalse(estado.comprobado)
+        assertFalse(estado.consultando)
+        assertFalse(estado.descargando)
+        assertFalse(File(temporal.root, MapRepository.DOWNLOAD_NAME).exists())
+        assertTrue(estado.mensaje!!.contains("No se pudo guardar"))
+        assertTrue(estado.mensaje!!.contains("datos incluidos"))
+
+        if (bloqueo.exists()) assertTrue(bloqueo.delete())
+        estado.reintentar()
+        assertEquals(2, llamadas)
+        assertTrue(estado.hayDescarga)
+        assertTrue(estado.comprobado)
+        assertFalse(estado.consultando)
+        assertFalse(estado.descargando)
+        assertEquals(raw, File(temporal.root, MapRepository.DOWNLOAD_NAME).readText())
+    }
+
+    @Test(timeout = 10_000)
+    fun falloDeEscrituraPreservaMapaYArchivoDescargados() = runBlocking {
+        val nuevo = JSONObject(raw).apply {
+            getJSONObject("meta").put("fecha", "no-persistida")
+        }.toString()
+        var llamadas = 0
+        val repo = repo { llamadas++; nuevo }
+        repo.guardarDescarga(raw)
+        val estado = estado(repo)
+        estado.iniciar()
+        val mapa = estado.mapa
+        val bloqueo = File(temporal.root, "${MapRepository.DOWNLOAD_NAME}.tmp")
+        assertTrue(bloqueo.mkdir())
+
+        estado.reintentar()
+        assertEquals(1, llamadas)
+        assertSame(mapa, estado.mapa)
+        assertEquals(FuenteMapa.DESCARGADO, estado.fuente)
+        assertEquals(raw, File(temporal.root, MapRepository.DOWNLOAD_NAME).readText())
+        assertTrue(estado.hayDescarga)
+        assertTrue(estado.comprobado)
+        assertFalse(estado.consultando)
+        assertFalse(estado.descargando)
+        assertTrue(estado.mensaje!!.contains("No se pudo guardar"))
+        assertTrue(estado.mensaje!!.contains("datos descargados"))
     }
 }

@@ -5,8 +5,6 @@ import kotlin.math.hypot
 
 /** Conversion entre norte geografico y ejes del mundo local de ARCore (-Z adelante). */
 object ArAlignment {
-    const val MAX_DEPTH_METERS = 3f
-
     fun cameraBearing(zAxisX: Float, zAxisZ: Float): Float =
         normalize(Math.toDegrees(atan2(-zAxisX, zAxisZ).toDouble()).toFloat())
 

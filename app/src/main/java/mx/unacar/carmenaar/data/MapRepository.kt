@@ -106,6 +106,8 @@ class MapRepository internal constructor(
             val metaJson = root.getJSONObject("meta")
             val bbox = metaJson.getJSONArray("bbox")
             require(bbox.length() == 4) { "El mapa no contiene un bbox valido" }
+            val centro = metaJson.getJSONArray("centro")
+            require(centro.length() == 2) { "El mapa no contiene un centro válido" }
 
             val meta = MapaMeta(
                 fuente = metaJson.optString("fuente", "OpenStreetMap"),
@@ -115,14 +117,25 @@ class MapRepository internal constructor(
                 ),
                 licencia = metaJson.optString("licencia"),
                 fecha = metaJson.optString("fecha"),
-                centroLat = metaJson.optJSONArray("centro")?.optDouble(0, 0.0) ?: 0.0,
-                centroLon = metaJson.optJSONArray("centro")?.optDouble(1, 0.0) ?: 0.0,
+                centroLat = centro.getDouble(0),
+                centroLon = centro.getDouble(1),
                 minLat = bbox.getDouble(0),
                 minLon = bbox.getDouble(1),
                 maxLat = bbox.getDouble(2),
                 maxLon = bbox.getDouble(3),
                 nota = metaJson.optString("nota"),
             )
+
+            require(meta.minLat.isFinite() && meta.maxLat.isFinite() &&
+                meta.minLat in -90.0..90.0 && meta.maxLat in -90.0..90.0 &&
+                meta.minLat < meta.maxLat &&
+                meta.minLon.isFinite() && meta.maxLon.isFinite() &&
+                meta.minLon in -180.0..180.0 && meta.maxLon in -180.0..180.0 &&
+                meta.minLon < meta.maxLon
+            ) { "Los límites del mapa son inválidos o no tienen superficie" }
+            require(meta.centroLat.isFinite() && meta.centroLon.isFinite() &&
+                meta.centroLat in meta.minLat..meta.maxLat && meta.centroLon in meta.minLon..meta.maxLon
+            ) { "El centro del mapa está fuera de sus límites" }
 
             val callesJson = requireNotNull(root.optJSONArray("calles")) {
                 "El mapa no contiene el arreglo de vialidades"
@@ -132,7 +145,7 @@ class MapRepository internal constructor(
                     tipo = obj.optString("c", "residential"),
                     puntos = obj.getJSONArray("p").mapPoints(),
                 )
-            }.filter { it.puntos.size >= 2 }
+            }.filter { linea -> linea.puntos.zipWithNext().any { (a, b) -> a != b } }
 
             val costa = root.optJSONArray("costa")?.mapLines().orEmpty()
                 .filter { it.size >= 2 }
@@ -154,7 +167,12 @@ class MapRepository internal constructor(
         private fun JSONArray.mapPoints(): List<Coordenada> =
             List(length()) { index ->
                 val punto = getJSONArray(index)
-                Coordenada(punto.getDouble(0), punto.getDouble(1))
+                val lat = punto.getDouble(0)
+                val lon = punto.getDouble(1)
+                require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                    "El mapa contiene coordenadas inválidas"
+                }
+                Coordenada(lat, lon)
             }
     }
 }

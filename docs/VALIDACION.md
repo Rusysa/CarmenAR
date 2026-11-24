@@ -2,323 +2,284 @@
 
 ## Estado y alcance
 
-Protocolo actualizado el **23 de noviembre de 2026** mediante lectura del código de trabajo y la evidencia de ejecución comunicada para esta actualización, sin modificar fuentes. Se distinguen los resultados observados/reportados de los resultados esperados de casos aún no ejecutados.
+Protocolo revisado el **24 de noviembre de 2026** mediante revisión de fuentes y registro de la validación ejecutada por el agente sobre los cambios de esta revisión. Alcance actual: orientación a refugios, GPS real, flechas AR pequeñas y cotas relativas al suelo, con preparación offline obligatoria al entrar con internet si falta una copia válida. **Ya no corresponde probar un volumen de agua, tirante 0–3 m, escenarios en Inicio ni borrado/descarga inicial opcional desde el mapa.**
 
-**Evidencia real reportada:** pruebas JVM y build debug offline exitosos; el **agente** instaló el APK debug en un **M2007J20CG** con ARCore instalado, lanzó `MainActivity` y observó el proceso vivo sin cierre en los logs propios durante la observación. El dump de UI mostró **SystemUI/pantalla de bloqueo**: no se logró interactuar con mapa ni AR y no se realizaron pruebas físicas. Es evidencia de instalación y arranque básico, **no de funcionamiento de mapa/AR ni de validación de campo**. No usar este prototipo para una evacuación real.
+La referencia previa es `46125ef`; el código de trabajo posterior sigue evolucionando. Registrar la revisión y el APK exactos de cada ejecución. No usar un informe antiguo como evidencia del código actual ni este prototipo para una evacuación real.
 
-| Comprobación de esta revisión | Resultado |
+| Comprobación | Estado de esta revisión documental |
 |---|---|
-| Contraste de documentación con fuentes | Realizado mediante lectura de AR, sensores, mapa/estado/repositorios, tema, configuración y pruebas |
-| Pruebas JVM offline y compilación debug | `:app:testDebugUnitTest :app:assembleDebug --offline --console=plain`: `BUILD SUCCESSFUL`, 75 pruebas sin fallos ni errores, con `JAVA_HOME` apuntando al JBR de Android Studio |
-| Android Lint debug | `:app:lintDebug`: 0 errores, 9 avisos y 3 sugerencias |
-| Compilación release y tamaños actuales | Release no reportado; tamaños no medidos |
-| Instalación debug | Agente: `adb install -r` del APK debug → `Success` en M2007J20CG, ARCore instalado |
-| Arranque y observación del proceso | `am start` de `MainActivity` exitoso; proceso vivo y sin cierre observado en logs propios durante la observación |
-| Interacción con mapa/AR | Bloqueada: dump de UI de SystemUI con pantalla bloqueada; no se interactuó con esas vistas |
-| Permisos interactivos y pruebas físicas de hardware | Pendientes; instalación de ARCore no acredita una sesión AR funcional |
-| Consulta a Overpass real y pruebas de campo | No realizadas en esta revisión |
+| Lectura de Inicio, AR/geometría, raíz, mapa/estado/repositorio y sensores | Realizada para actualizar estos documentos |
+| Pruebas JVM y build debug finales | Agente: `BUILD SUCCESSFUL`; 117 pruebas, 0 fallos, 0 errores y 0 omitidas |
+| Lint debug final | Confirmado: 0 errores, 9 avisos y 3 sugerencias/hints |
+| Instalación y arranque de un debug de esta revisión | Agente: instalación y `am start` exitosos antes de los últimos ajustes; no corresponde al APK final |
+| Interacción de ese intento | Bloqueada: timeout de 20 s al obtener dump con UIAutomator; sin validación de hardware/GPS ni AR |
+| Reinstalación del APK final | `adb install -r` → `Success`; apertura e interacción física pendientes |
+| Overpass real, GPS/cámara, escala, legibilidad y pruebas de campo | Pendientes |
+| Release, tamaños y consumo actuales | No medidos en esta revisión |
 
-Referencia funcional: [README.md](../README.md). El documento académico [CarmenAR.md](../CarmenAR.md) describe contexto y objetivos, no una certificación.
+### Evidencia histórica, no resultado actual
+
+El registro documental anterior reportó `BUILD SUCCESSFUL` para pruebas JVM/build debug offline y ejecución de Lint. **No se trasladan sus recuentos como cobertura aprobada de estos cambios.** También reportó instalación debug mediante `adb install -r` → `Success` en **M2007J20CG**, con ARCore instalado, y lanzamiento de `MainActivity` con proceso vivo y sin cierre observado en logs propios durante la observación.
+
+El dump de UI mostró **SystemUI/pantalla bloqueada**: no se interactuó con mapa ni AR y no hubo pruebas físicas. Acredita únicamente el build/instalación/arranque histórico reportado, no orientación funcional, permisos, escala o estabilidad actuales. Los tamaños previos de 33,20 MB debug y 11,24 MB release ARM64 son históricos; el objetivo < 15 MB debe medirse de nuevo.
+
+Referencias: [README.md](../README.md) y [contexto académico](../CarmenAR.md).
 
 ## 1. Preparación y registro
 
-Para cada sesión registrar sin publicar coordenadas personales innecesarias:
+Registrar en cada sesión:
 
-- Fecha, persona que prueba, modelo de móvil, versión Android y ABI.
-- Variante debug/release, versión de la app y revisión de código/APK usado; si hay cambios sin commit, anotarlo.
-- Origen del APK, resultado de instalación y tamaño medido del archivo nuevo.
-- Compatibilidad ARCore y versión de Servicios de Google Play para RA.
-- Permisos de cámara y ubicación (precisa/aproximada/denegada), proveedores habilitados y ahorro de energía.
-- Wi-Fi/datos/sin red, presencia de portal cautivo y estado de la copia descargada del mapa.
-- Lugar de prueba seguro, interior/exterior, iluminación, textura del piso e interferencias magnéticas.
-- Caso, pasos, resultado observado, duración y evidencia (captura, vídeo o log sin datos sensibles).
+- Fecha, persona, revisión de código y cambios sin commit; variante, versión, fecha/origen del APK y tamaño nuevo medido.
+- Modelo de móvil, Android/API, ABI, versión de ARCore y compatibilidad.
+- Cámara, ubicación precisa/aproximada/denegada, proveedores GPS/red y ahorro de energía.
+- Wi-Fi/datos, validación de internet/portal cautivo y estado de la copia privada: ausente, válida o corrupta.
+- Lugar seguro, interior/exterior, iluminación, textura del piso, tamaño de pantalla y escalas de fuente/interfaz.
+- Caso, pasos, observado, duración y evidencia sin coordenadas personales innecesarias.
 
-Usar los estados **Pendiente / Pasa / Falla / Bloqueado / No aplica**. No marcar «Pasa» solo porque la pantalla abre o porque una prueba JVM pasa. Evitar carreteras, agua real, escaleras y caminar mirando únicamente la cámara.
+Estados: **Pendiente / Pasa / Falla / Bloqueado / No aplica**. Los casos funcionales manuales de las secciones 4–6 siguen **pendientes**; son resultados esperados, no observaciones. La instalación/arranque parcial y el bloqueo de interacción se registran por separado en la sección 3. Una prueba JVM o abrir una pantalla no equivale a aprobar hardware/interacción.
 
-## 2. Pruebas automatizadas JVM sin conexión
+Usar un equipo o perfil de prueba para primer uso/archivo corrupto. No borrar datos de una instalación personal sin respaldo y decisión explícita. No caminar mirando solo la cámara ni probar cerca de tráfico, escaleras o agua real. Inyectar posiciones lejanas en un entorno de pruebas cuando desplazarse físicamente no sea viable; distinguir esa evidencia de GPS físico.
 
-### Requisitos
+## 2. Automatización y build — ejecución actual
 
-JDK 21, Android SDK 37 y distribución/dependencias Gradle ya descargadas. `--offline` impide resolver dependencias nuevas; **no convierte por sí solo una prueba de red en offline**. Las pruebas actuales de red inyectan conexiones/datos falsos y no necesitan llamar a Overpass. Si falta caché o SDK, preparar el entorno con conexión antes de repetir offline; no atribuirlo a un fallo de la aplicación.
-
-Desde la raíz del proyecto, PowerShell (ajustar rutas reales y verificar versión del JDK):
-
-```powershell
-$env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"
-$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
-java -version
-.\gradlew.bat :app:testDebugUnitTest --offline --no-daemon
-```
-
-Para repetir sin aceptar resultados únicamente `UP-TO-DATE`, añadir `--rerun-tasks`. Informes esperados tras ejecutar las pruebas: `app/build/reports/tests/testDebugUnitTest/index.html` y XML en `app/build/test-results/testDebugUnitTest/`. Un informe antiguo no acredita el código actual: registrar fecha y salida de la ejecución.
-
-Pruebas dirigidas a los cambios actuales:
-
-```powershell
-.\gradlew.bat :app:testDebugUnitTest --offline --no-daemon --tests "mx.unacar.carmenaar.domain.LocationFixPolicyTest" --tests "mx.unacar.carmenaar.domain.ArAlignmentTest"
-.\gradlew.bat :app:testDebugUnitTest --offline --no-daemon --tests "mx.unacar.carmenaar.data.OverpassClientTest" --tests "mx.unacar.carmenaar.data.OverpassCancellationTest" --tests "mx.unacar.carmenaar.data.MapRepositoryCancellationTest" --tests "mx.unacar.carmenaar.ui.MapaEstadoCancellationTest"
-```
-
-### Cobertura existente y límites
-
-| Suite | Qué verifica con datos controlados |
-|---|---|
-| `GeoUtilsTest`, `RiskEngineTest`, `ShelterLocatorTest`, `CarmenCoverageTest` | Geodesia, clasificación/modelo demostrativo, selección de refugios y cobertura |
-| `DatasetRepositoryTest` | Parseo del repositorio y validez del asset de refugios |
-| `LocationFixPolicyTest` | Rechazo de muestras de más de 2 min, tiempos inválidos/duplicados/anteriores; mejora de precisión y aceptación de peor precisión con diferencia de al menos 10 s; reloj monotónico |
-| `ArAlignmentTest` (8 casos) | Ejes de cámara, offset norte/cámara independiente del plano, giro circular, rechazo de calibración vertical, límite de 3 m, espera estable de 1,2 s, reinicio por movimiento/reset y cruce por norte |
-| `MapProjectionTest` (4 casos) | Centrado del marcador GPS, posición real fuera de cobertura, paneo y proyección norte/este |
-| `OverpassClientTest` | Conversión de calles/costa/agua y metadatos desde una respuesta simulada |
-| `OverpassCancellationTest` | Desconexión tras éxito/error HTTP, cancelación y devolución de control aunque lectura/desconexión bloqueen; timeout total con plazo de prueba reducido; timeout externo sigue siendo cancelación |
-| `MapRepositoryCancellationTest` | Propagación de cancelación, preservación del error/copia local, respaldo ante descarga corrupta y preservación de copia anterior ante fallo de escritura |
-| `MapaEstadoCancellationTest` | Liberación de flags, cancelación sin mensaje de error, reentrada/reintento, actualización fresca persistida, preservación de datos tras fallo y bloqueo de operaciones duplicadas |
-
-No cubren cámara real, permisos Android interactivos, callbacks reales de GPS/red, precisión del halo, renderizado/gestos Compose ni integración ARCore. Los casos de `ArAlignmentTest` comprueban matemática pura y estabilidad con muestras controladas, no rumbo ni escala medidos en el móvil.
-
-La estabilidad de `ArHeadingCalibration` se comprueba en la suite actual: espera de 1,2 s, reinicio si cámara o brújula superan 3° respecto a la muestra inicial, cruce circular 359°/0° y reinicio explícito. No sustituye una prueba física con sensores ni una medición de deriva.
-
-### Ejecución exitosa reportada
-
-Comando ejecutado según la evidencia comunicada, usando el JBR de Android Studio:
+El agente ejecutó este comando **final**, con resultado **`BUILD SUCCESSFUL`**:
 
 ```sh
 JAVA_HOME='/c/Program Files/Android/Android Studio/jbr' ./gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --offline --console=plain
 ```
 
-Resultado: **`BUILD SUCCESSFUL`, 75 pruebas sin fallos ni errores**, incluida la estabilidad AR, proyección del mapa y cuatro nuevos casos de selección de refugio. La revisión de selección automática ejecutó nuevamente el comando combinado tras cambiar mapa, radar, inicio y metodología; no repitió instalación ni pruebas físicas. La repetición final conservó las pruebas `UP-TO-DATE` y recompiló recursos/APK tras corregir los atributos de navegación incompatibles con API 26; su apariencia se gestiona con `WindowCompat`.
+**Resultado JVM: 117 pruebas, 0 fallos, 0 errores y 0 omitidas.** Resultado confirmado de Lint: **0 errores, 9 avisos y 3 sugerencias (`hints`)**. El build exitoso y las pruebas automatizadas no demuestran funcionamiento físico de GPS, cámara o AR.
 
-Lint terminó con **0 errores, 9 avisos y 3 sugerencias**. Permanecen avisos sobre versión de Compose (limitada por el SDK instalado), orientación fija, ABI de ChromeOS, reglas de copias de seguridad y recursos no usados. No se cambiaron dependencias ni orientación como parte de esta corrección. Informe: `app/build/reports/lint-results-debug.html`.
+Desglose parcial de suites de esta ejecución:
 
-El APK debug final se reinstaló con `adb install -r`: **Success**. Esa reinstalación no añade validación física a la observación de arranque anterior.
+| Suite | Pruebas |
+|---|---:|
+| `ArAlignmentTest` | 9 |
+| `ArSignLayoutTest` | 3 |
+| `DeviceLocationTest` | 11 |
+| `MapProjectionTest` | 12 |
+| `MapaEstadoCancellationTest` | 11 |
+| `OfflinePreparationTest` | 9 |
+| `MapRepositoryValidationTest` | 8 |
 
-## 3. Compilación e instalación en móvil — evidencia y reproducción
+El total de 117 incluye también el resto de suites de geodesia, refugios, repositorios y compatibilidad; la tabla es un desglose parcial, no otro total.
 
-### Evidencia reportada de instalación y arranque
+### Reproducción
 
-- Equipo: **M2007J20CG**, con **ARCore instalado**; versión Android y versión de ARCore no aportadas en este registro.
-- Ejecutor de la instalación: **agente**, no un intento futuro del usuario.
-- APK: debug, `app/build/outputs/apk/debug/app-debug.apk`; instalación mediante `adb install -r` con resultado **`Success`**.
-- Lanzamiento de `MainActivity` mediante `am start`: **éxito reportado**. Proceso vivo, sin cierre observado en los logs propios durante la observación; no es una garantía de estabilidad prolongada ni de ausencia de todo error.
-- El dump de UI correspondía a **SystemUI con la pantalla bloqueada**. **No se logró interactuar con mapa ni AR; no hubo pruebas físicas**, calibración, colocación de suelo ni verificación de la tapa de agua en el móvil.
-- Build/instalación/arranque quedan acreditados por la evidencia comunicada; las secciones manuales siguientes siguen pendientes. No se aportó una medición de tamaño ni un build release.
+Requisitos: JDK 21, SDK 37, Gradle y dependencias disponibles. `--offline` evita nuevas resoluciones de dependencias; los tests de red usan datos/conexiones simuladas, no Overpass real. Desde la raíz en PowerShell:
 
-### Pasos para reproducir y continuar
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --offline --no-daemon
+```
 
-1. Preparar JDK/SDK y ejecutar `:app:assembleDebug` o `:app:assembleRelease` como indica el README. Usar `--offline` solo si están disponibles las dependencias.
-2. Identificar el APK nuevo: `app/build/outputs/apk/debug/app-debug.apk` o `app/build/outputs/apk/release/app-release.apk`. Confirmar fecha para no instalar un artefacto histórico.
-3. Instalar por el mecanismo habitual del móvil, autorizando ese origen solo si se conoce el APK. Con Android Platform Tools y depuración USB autorizada se puede usar:
+Para repetir tareas y no basarse solo en `UP-TO-DATE`, añadir `--rerun-tasks`. Conservar salida, fecha e informes nuevos:
+
+- `app/build/reports/tests/testDebugUnitTest/index.html`
+- `app/build/test-results/testDebugUnitTest/`
+- `app/build/reports/lint-results-debug.html`
+
+Ejecuciones dirigidas al alcance actual:
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest --offline --no-daemon --tests "mx.unacar.carmenaar.ui.OfflinePreparationTest" --tests "mx.unacar.carmenaar.ui.MapaEstadoCancellationTest"
+.\gradlew.bat :app:testDebugUnitTest --offline --no-daemon --tests "mx.unacar.carmenaar.sensors.DeviceLocationTest" --tests "mx.unacar.carmenaar.domain.LocationFixPolicyTest" --tests "mx.unacar.carmenaar.ui.MapProjectionTest"
+.\gradlew.bat :app:testDebugUnitTest --offline --no-daemon --tests "mx.unacar.carmenaar.domain.ArAlignmentTest" --tests "mx.unacar.carmenaar.domain.ArSignLayoutTest"
+```
+
+### Cobertura automatizada y límites
+
+| Suite/área | Qué comprueba con datos controlados |
+|---|---|
+| `OfflinePreparationTest` | Inicio local sin red; primera preparación persistida; copia válida sin consultas repetidas; copia corrupta; fallo/reintento; reconexión; preparación duplicada; reconexión durante guardado cancelado |
+| `MapaEstadoCancellationTest` | Persistencia, fallos, cancelación, liberación de flags, reentrada y bloqueo de operaciones duplicadas |
+| `MapRepositoryCancellationTest`, `OverpassCancellationTest` | Respaldo local, preservación de copia, escritura fallida, propagación de cancelación y límites de red |
+| `OverpassClientTest`, `DatasetRepositoryTest` | Conversión/parseo de datos de prueba y assets |
+| `MapRepositoryValidationTest` | Límites finitos en rangos geográficos válidos, mínimos menores que máximos, centro finito dentro de la caja, coordenadas válidas y calles dibujables; una copia corrupta no completa la preparación |
+| `DeviceLocationTest`, `LocationFixPolicyTest` | Fix utilizable/caducado, permiso/proveedores, validez y antigüedad; orden monotónico y aceptación por precisión/tiempo |
+| `MapProjectionTest` | Proyección/centrado real, posición fuera de cobertura, ranking/selección y separación paneo/pinza |
+| `ArAlignmentTest`, `ArSignLayoutTest` | Matemática de alineación y estabilidad de calibración; geometría nominal pequeña y cotas relativas |
+| Geodesia, refugios y cobertura | Distancia/rumbo, orden y selección del catálogo, límites geográficos |
+| `RiskEngineTest` | Compatibilidad histórica del modelo conservado; no demuestra una función activa de agua en Inicio/AR |
+
+La preparación completa está serializada por `preparacionMutex`. El caso controlado `reconexionEsperaFinallyDePreparacionCanceladaDuranteGuardado` retiene el guardado, cancela la preparación original e inicia la reconexión: exige esperar al `finally` anterior y revalidar el archivo, para no dejar atascado el bloqueo obligatorio. Es una regresión automatizada de concurrencia, no una prueba de reconexión física.
+
+`MapRepository` no acepta como copia offline lista cualquier JSON existente: valida geometría básica y exige al menos una calle con un tramo entre puntos distintos. Esto no certifica exactitud geográfica, cobertura completa, actualidad de todas las entidades ni seguridad de las calles. `AboutScreen` ya explica orientación, fuentes y preparación obligatoria sin el modelo de agua residual; su legibilidad e interacción siguen pendientes en dispositivo.
+
+Estas pruebas no verifican callbacks Android reales, permisos interactivos, `getCurrentLocation`, cobertura de radio, gestos Compose en pantalla, cámara, contraste, ARCore o escala física. La geometría de 25 cm en código no demuestra 25 cm medidos en el mundo.
+
+## 3. APK final instalado — interacción física pendiente
+
+**Intento realizado por el agente:** instalación debug y lanzamiento mediante `am start` con éxito en el teléfono conectado, usando un APK de esta revisión **anterior a los últimos ajustes**. El dump de UIAutomator agotó el tiempo de espera de **20 s** e impidió la interacción. No se validaron hardware, adquisición/seguimiento GPS, mapa interactivo ni AR. Este bloqueo es distinto de la evidencia histórica de SystemUI/pantalla bloqueada.
+
+**Después de la compilación final, el agente reinstaló `app/build/outputs/apk/debug/app-debug.apk` mediante `adb install -r`, con resultado `Success`.** El teléfono conectado es M2007J20CG, Android API 31, con ARCore instalado. La apertura e interacción con ese APK final siguen pendientes; no atribuirle el arranque del intento anterior.
+
+Pasos para reproducir la instalación y continuar las comprobaciones del APK final (generación e instalación ya realizadas):
+
+1. Generar `:app:assembleDebug` y comprobar fecha/revisión de `app/build/outputs/apk/debug/app-debug.apk`.
+2. Con Platform Tools y depuración USB autorizada:
 
    ```powershell
    adb devices
    adb install -r app/build/outputs/apk/debug/app-debug.apk
    ```
 
-4. Registrar instalación/apertura y cualquier error. Debug usa `mx.unacar.carmenaar.debug`; release, `mx.unacar.carmenaar`. Release solo incluye ARM64 y usa firma debug del entorno: no es una firma de producción. No desinstalar ni borrar datos personales automáticamente para resolver incompatibilidades de firma; decidirlo conscientemente.
-5. Preparar ARCore con internet antes del caso offline: compatibilidad, instalación/actualización de Servicios de Google Play para RA y primera apertura con permiso de cámara. Si no es compatible, registrar AR como bloqueado/no aplicable y probar el respaldo 2D.
+3. Desbloquear el móvil y abrir la app; registrar instalación, inicio, errores y logs. Si SystemUI impide interactuar, marcar **Bloqueado**, no aprobado.
+4. Confirmar variante: debug `mx.unacar.carmenaar.debug`, release `mx.unacar.carmenaar`. Release solo ARM64 y firma debug del entorno: no es firma de producción. No resolver una incompatibilidad borrando datos automáticamente.
+5. Preparar ARCore con internet para las pruebas AR offline. Compatibilidad/instalación no garantizan una sesión funcional.
 
-Los tamaños anteriores (33.20 MB debug / 11.24 MB release ARM64) son **históricos no revalidados**. Medir el APK instalado/recién generado antes de afirmar que se cumple el objetivo menor a 15 MB; tamaño de APK y espacio de instalación no son la misma medida.
+## 4. Preparación offline y cartografía — todos pendientes
 
-## 4. Mapa y conectividad — todos los casos pendientes
+### O-01. Primer arranque con internet, sin copia
 
-### M-01. Online-first sin descarga previa
+- Preparar un perfil limpio sin descarga y una red con internet validado. Abrir la app y permanecer en Inicio, sin entrar al mapa.
+- **Esperado:** preparación automática y modal obligatorio; aviso de consumo de datos móviles si son la conexión activa. Atrás y toque exterior no permiten omitir/descartar; no existe botón Continuar sin descargar.
+- El progreso debe terminar solo tras guardar una copia válida en `filesDir/mapa_carmen_descargado.json`, no solo recibir una respuesta o detectar un archivo.
+- Tras éxito, debe quedar disponible la app y mostrarse la preparación offline lista. Registrar tiempo, tamaño y tráfico; no fijar un consumo no medido.
 
-1. En una instalación de pruebas sin copia guardada (o después de usar **Borrar**), disponer de internet y abrir el mapa desde inicio.
-2. Observar el extracto local mientras aparece **conectando** y luego el resultado de Overpass.
-3. Si la red responde válidamente, debe cambiar a **en línea**. Verificar calles/costa/agua, marcadores, zoom, paneo, selección y ficha de refugio, además de atribución OSM/ODbL.
-4. Sin pulsar Descargar, comprobar que sigue ofreciéndose **Descargar**, no Actualizar: consultar en línea no persiste automáticamente.
+### O-02. Primer arranque completamente offline
 
-Esperado: se usan datos en línea cuando están disponibles, sin bloquear la consulta del respaldo local. Descargar cartografía no modifica tirantes, escenarios ni estado de los refugios.
+- Sin copia descargada, desactivar internet antes de abrir.
+- **Esperado:** se puede continuar con el mapa incluido; se indica preparación pendiente y no se afirma tener descarga lista. Consultar mapa/catálogo sin red.
+- No debe producirse una petición exitosa ficticia ni exigir red para visualizar el respaldo básico. AR se evalúa por separado, con servicios previamente preparados.
 
-### M-02. Descargar, cerrar y abrir offline
+### O-03. Reconexión automática sin abrir el mapa
 
-1. Con red operativa y la consulta terminada, pulsar **Descargar**; esperar confirmación de mapa guardado.
-2. Cerrar la app, desactivar Wi-Fi y datos y volver a abrirla. No basta con salir de la pantalla: el mapa en línea puede seguir en memoria.
-3. Abrir el mapa y comprobar el respaldo **offline · descargado**; el intento de consulta puede mostrar **conectando** transitoriamente antes de fallar.
-4. Probar zoom, paneo, fichas, escenarios, radar y refugios sin conexión. GPS y AR se prueban por separado: no dependen solo de los datos cartográficos.
+- Partir de O-02; permanecer en Inicio o en otra vista 2D y restablecer internet validado.
+- **Esperado:** aparece automáticamente el paso obligatorio y se descarga/persiste, sin botón opcional ni tener que reabrir el mapa.
+- Cortar red durante la preparación: al quedar offline debe poder usarse el respaldo; al volver internet, reanudar la preparación pendiente mediante un nuevo intento sin estados atascados. Incluir, si se puede controlar, la reconexión mientras termina un guardado cancelado: debe esperar su limpieza/revalidación sin dejar el modal bloqueado indefinidamente. El test JVM de esa carrera ya está incluido en la ejecución reportada, pero el caso en dispositivo sigue pendiente.
 
-Esperado: se conserva la copia descargada; un fallo de red no la borra. Registrar tiempo hasta abandonar conectando. El mensaje genérico «mapa incluido» del panel de conectividad no basta para identificar la fuente; contrastar con el estado de origen y la descarga guardada.
+### O-04. Reinicio con copia válida, sin consultas duplicadas
 
-### M-03. Actualizar siempre consulta y guarda
+- Tras O-01, cerrar y reiniciar el proceso tanto con internet como sin él. Navegar Inicio/mapa/radar y alternar conectividad varias veces.
+- **Esperado:** valida/carga la copia guardada y no repite descargas automáticas ni consultas de arranque. No confundir un posible modal transitorio de comprobación con otra petición: verificar tráfico/contadores además de la UI.
+- Sin red, calles y atribución siguen disponibles desde la copia. Las actualizaciones solo se solicitan expresamente con **Actualizar**.
 
-1. Recuperar red; si una consulta sigue activa, esperar su fin o salir y volver.
-2. Con copia guardada, pulsar **Actualizar**. Debe solicitar datos frescos y guardar el resultado, aunque ya hubiese un mapa en línea en memoria.
-3. Cerrar y abrir offline para verificar la persistencia. Registrar mensajes; si OSM no cambió, un dibujo idéntico no demuestra que no hubo consulta (las suites con versiones falsas sí prueban ese flujo).
-4. Repetir interrumpiendo la red durante la actualización.
+### O-05. Archivo presente pero corrupto
 
-Esperado: éxito confirma guardado; ante fallo se preservan mapa válido y copia anterior, se muestra el error y los botones vuelven a quedar disponibles cuando corresponde. No se promete actualización periódica automática.
+- Solo en perfil de pruebas, sustituir el archivo privado por contenido inválido con la app detenida; conservar evidencia y reiniciar.
+- **Esperado offline:** carga el incluido y no declara preparación completada por la mera existencia del archivo. Además del JSON ilegible, probar un JSON sintácticamente correcto con caja degenerada/invertida, centro fuera de límites, coordenadas inválidas o sin calles dibujables; no debe completar la preparación.
+- **Esperado al tener internet:** descarga obligatoria y reemplazo por copia válida; después del éxito, otro reinicio offline debe cargarla.
+- Si no se puede manipular almacenamiento privado de forma segura, marcar el caso manual bloqueado y registrar el test JVM correspondiente aparte.
 
-### M-04. Borrar la copia, no los datos incluidos
+### O-06. Fallo remoto o de guardado y reintento obligatorio
 
-1. Con descarga presente y sin operación activa, pulsar **Borrar**.
-2. Verificar que deja de ofrecerse Borrar y vuelve **Descargar** (puede estar deshabilitado sin red).
-3. Si se veía el origen descargado, debe recargar el incluido; si se veía el origen en línea, ese mapa puede seguir en memoria.
-4. Cerrar y abrir offline: comprobar **offline · incluido**, con refugios y escenarios intactos.
+- Sin copia válida y con internet validado, provocar de forma controlada timeout, HTTP 429/error, respuesta inválida o fallo de almacenamiento; no saturar el servidor público.
+- **Esperado:** mensaje comprensible, fin del indicador de actividad y **Reintentar descarga**; mientras haya internet y falte copia válida, no se puede omitir el modal.
+- Corregir la causa y reintentar: se consulta y guarda, desaparece el bloqueo y no se duplica la operación al pulsar repetidamente.
+- El límite de red declarado es 55 s (conexión 10 s, lectura 45 s), no un SLA de renderizado/guardado completo.
 
-Esperado: solo se elimina `mapa_carmen_descargado.json`; no se eliminan assets. No confundir este botón con «Borrar datos» de Android, que también elimina preferencias.
+### O-07. Actualizar y preservar copia anterior
 
-### M-05. Sin internet, red sin salida y timeout
+- Con copia válida e internet, abrir mapa y pulsar **Actualizar**; registrar origen/fecha de datos y persistencia tras reinicio offline.
+- **Esperado:** consulta fresca y guardado antes de usarla como actualización exitosa. Ante fallo de red/escritura se conserva la copia válida anterior y la app sigue utilizable.
+- No deben aparecer controles de **Borrar** ni descarga inicial opcional. Offline, Actualizar debe estar deshabilitado. No debe haber una consulta efímera que se anuncie lista pero no persista.
 
-1. Probar sin Wi-Fi/datos y después con una red de prueba sin salida a internet o con portal cautivo. La capacidad Android `INTERNET` puede existir sin conectividad real.
-2. Abrir el mapa o pulsar **Reintentar** cuando se ofrezca. Cronometrar consulta y registrar mensaje.
-3. Un fallo DNS/HTTP inmediato puede terminar antes: para comprobar el timeout hace falta una conexión que realmente quede pendiente, no solo modo avión.
-4. Si se dispone de una red de laboratorio controlada, reproducir conexión/lectura que no responde. No cambiar fuentes ni saturar Overpass para provocar errores.
+### O-08. Red conectada sin internet y ciclo de vida
 
-Esperado: error accionable y conservación del mapa válido. Límites configurados: conexión 10 s, lectura 45 s y **total de red 55 s**, además de timeout Overpass de 40 s. La conversión, guardado y renderizado no forman parte de una garantía total de 55 s de pantalla. DNS/lectura/desconexión pueden tardar en terminar internamente, pero no deberían retener el estado visual de consulta indefinidamente. La prueba JVM usa bloqueo simulado y un timeout corto para aislar esa propiedad.
+- Probar Wi-Fi con portal cautivo/sin salida y cambio Wi-Fi/datos.
+- **Esperado:** solo una red `INTERNET` + `VALIDATED` activa el estado online; la validación Android no evita un posible fallo de Overpass. Perder la red anterior no debe ocultar que la nueva ya tiene internet.
+- Con descarga pendiente, comprobar salida/vuelta y recreación de la app en condiciones controladas: no quedarse conectando ni declarar éxito sin archivo válido. Si el proceso muere, reiniciar debe revalidar y preparar lo pendiente.
+- La preparación está en la raíz de la app, no en la visita al mapa; no se exige continuar descargando si Android termina el proceso.
 
-HTTP 429/otros códigos, TLS y respuestas inválidas/incompletas tienen mensajes específicos. Si no se reproducen de forma controlada, anotarlos como **no probados manualmente**, no como aprobados por observar otro error. Recuperar red y usar Reintentar cuando aparezca; volver al mapa tras una consulta inicial fallida también debe permitir reintento.
+### O-09. Procedencia, privacidad y cobertura visibles
 
-### M-06. Salir y volver mientras conecta/descarga
+- Verificar atribución **© OpenStreetMap contributors · ODbL**, fuente, aviso de consumo y límites del catálogo.
+- Contrastar la petición con la caja fija de Carmen: no incluir GPS personal ni imágenes de cámara. El servidor recibe IP/conexión; no afirmar anonimato total.
+- Confirmar que descargar calles/costa/agua no se anuncia como actualización de refugios o información oficial. Conservar advertencias de cuotas y límites de Overpass para producción.
 
-1. Usar una conexión lenta/controlada y entrar al mapa.
-2. Mientras indique **conectando**, volver a inicio con la flecha o Atrás; abrir otra pantalla y volver al mapa. Repetir varias veces.
-3. Repetir saliendo durante **Descargando mapa…** o Actualizar.
-4. Probar también volver después de una consulta exitosa, sin reiniciar el proceso.
+## 5. Ubicación y seguimiento — todos pendientes
 
-Esperado: navegación responsiva; la cancelación no publica un error de red y los flags `consultando`/`descargando` se liberan en `finally`. Volver reintenta la consulta inicial que no logró éxito. Tras éxito previo, `MapaEstado` conserva el resultado y no consulta otra vez solo por reentrar. Si al cancelar ya había terminado el guardado, la descarga puede existir y debe reflejarse; no exigir su ausencia. El último mapa válido no debe perderse ni quedar permanentemente «conectando». Salir de la pantalla cancela sus operaciones; enviarla solo al fondo es un caso distinto, no se promete esa misma cancelación.
+### G-01. Permisos y recuperación desde ajustes
 
-## 5. Ubicación GPS/red — todos los casos pendientes
+- Probar precisa, aproximada, denegada y denegación que impide repetir el diálogo. Abrir permisos de la app, conceder y volver.
+- **Esperado:** estado fiel, acceso a ajustes y revalidación sin reinstalar. Sin fix utilizable, Inicio/AR no muestran un refugio como cercano real; el mapa permite consulta manual sin distancia actual ficticia.
+- Radar/listado todavía tienen respaldo de colonia en las fuentes revisadas: comprobar que esté claramente marcado como demo y no usarlo como evidencia de GPS. Registrar cualquier desalineación de texto heredado.
 
-### G-01. Permisos denegados y recuperación
+### G-02. Adquisición actual y espera de 20 s
 
-1. En una instalación de pruebas, denegar ubicación al solicitarla; comprobar que inicio, mapa, escenarios, refugios y radar siguen disponibles con origen de colonia demostrativo.
-2. En mapa, usar **Permitir GPS**. Probar permiso aproximado y luego preciso en los ajustes de la app; si Android ya no muestra el diálogo, habilitarlo desde esos ajustes.
-3. Volver a la app sin reinstalar. Probar también revocación desde ajustes y vuelta (Android puede recrear el proceso).
+- En lugar seguro al aire libre, probar API 30+ y, si hay equipo, API 26–29. Registrar proveedores, permisos, tiempo y primera muestra aceptada.
+- **Esperado API 30+:** petición puntual además de escucha continua; si no llega muestra nueva en 20 s, aviso de búsqueda que continúa, no posición inventada ni bloqueo definitivo. Al obtener fix desaparece el aviso pertinente.
+- En API anterior verificar adquisición por caché/actualizaciones continuas. No se garantiza fix ni precisión en un plazo fijo.
 
-Esperado: mensaje de permiso, ausencia de cierre inesperado y revalidación al volver. Sin permiso no se presenta el marcador retenido como una posición real autorizada. El permiso aproximado no garantiza GPS preciso; red debe intentarse de forma independiente cuando esté disponible.
+### G-03. Movimiento, pinza y paneo
 
-### G-02. Nuevos fixes, seguimiento y halo
+- Con un fix actual, pulsar **◎** y desplazarse con seguridad; observar coordenadas, precisión, antigüedad, marcador y cambio de distancias/orden del catálogo.
+- **Esperado:** seguimiento de fixes reales aceptados. Pinza con dos dedos y botones de zoom no suspenden seguimiento por paneo incidental.
+- Arrastrar con un dedo sí suspende seguimiento; posteriores fixes no deben arrastrar la vista consultada. **◎** lo restaura. **C** muestra Carmen y desactiva seguimiento.
+- Comparar el halo con la precisión reportada, no con una promesa de error máximo. La frecuencia solicitada no garantiza un fix cada 2/5 s.
 
-1. En exterior seguro, habilitar ubicación y permiso. Esperar un fix reciente y anotar precisión mostrada, no solo presencia de punto.
-2. Moverse unos metros con seguridad, observar actualización y halo; probar con Wi-Fi/datos y después sin ellos manteniendo GPS habilitado.
-3. Arrastrar para desactivar seguimiento; pulsar **◎** para recentrar y reactivarlo. Probar **C** para volver a Carmen.
+### G-04. Caducidad, proveedores y segundo plano
 
-Esperado: la posición procede de GPS o red, no de Overpass. El halo expresa la precisión reportada, no seguridad ni un límite exacto de error. No exigir precisión métrica ni actualización estricta cada 2/5 s: esos son intervalos solicitados a Android. El GPS offline puede tardar y la ubicación por red no se garantiza sin conexión.
+- Desactivar GPS/red, probar interiores/sin señal y dejar envejecer la muestra más de 2 min. Salir al fondo, revocar/cambiar permisos y volver.
+- **Esperado:** diagnósticos de proveedores y antigüedad; la última posición puede seguir dibujada con aviso, pero no cuenta como fix actual para orientar. Se revalidan permisos/proveedores al regresar.
+- No hay seguimiento de ubicación en segundo plano. Al volver, se retoma escucha sin aceptar muestras inválidas/antiguas como actuales. Una muestra posterior de peor precisión puede aceptarse si es al menos 10 s más nueva.
 
-La política pura acepta muestras nuevas de precisión igual/mejor; acepta una peor cuando es al menos 10 s posterior a la última aceptada, y rechaza tiempos repetidos/anteriores. No se demuestra esa regla solo caminando: depende de las muestras reales; su comprobación determinista está en `LocationFixPolicyTest`.
+### G-05. Posición real fuera del extracto y fuera de 80 km
 
-### G-03. Caducidad superior a 2 minutos y proveedores apagados
+- Probar por separado fuera de la caja cartográfica y fuera del radio de cobertura del catálogo, con ubicación física o inyección identificada. Incluir nuevos fixes en movimiento.
+- **Esperado:** marcador/origen siguen la posición real; no se sustituyen por Centro u otra colonia. Con fix utilizable, las distancias se calculan desde allí aunque sean muy grandes.
+- Aviso de catálogo limitado a Carmen, sin afirmar refugios cercanos de otra ciudad. No se descargan calles de la nueva zona: puede verse un fondo vacío al seguir GPS.
+- **C** permite consultar Carmen y **◎** volver a la posición lejana. La declinación de brújula aproximada para Carmen no acredita rumbo preciso mundial.
 
-1. Obtener un fix y registrar la hora de observación.
-2. Manteniendo la app visible y permisos concedidos, impedir nuevas muestras en un entorno de prueba; comprobar el aviso después de **más de 120 s** sin fix aceptado.
-3. Probar aparte **Ajustes GPS**: apagar todos los proveedores y volver. Puede predominar el aviso «Activa la ubicación» en lugar del de caducidad.
-4. Reactivar ubicación, volver y esperar una muestra nueva.
+### G-06. Automático y consulta manual
 
-Esperado: no se acepta una caché de más de 2 min como nueva. El fix retenido puede seguir dibujado, con mensaje de desactualización/proveedores apagados, pero refugios/rumbo pasan al origen de colonia demostrativo. El aviso de caducidad requiere que no lleguen muestras nuevas: si red sigue actualizando, no forzar una conclusión falsa. Si no es reproducible con el dispositivo disponible, registrarlo como pendiente y mantener la evidencia JVM separada.
+- Con fixes que cambien el refugio de menor distancia, comparar Inicio/AR/mapa/radar. En mapa/radar seleccionar otro y volver con **Automático**.
+- **Esperado:** la consulta manual queda local a esa vista; no cambia el automático de Inicio/AR. Automático sigue al de menor distancia del catálogo desde la posición utilizable.
+- Retirar el fix utilizable: no conservar una distancia como actual sin aviso. Distancia en línea recta y tiempo aproximado no son una ruta segura ni refugio operativo confirmado.
 
-### G-04. Segundo plano y vuelta
+## 6. Cámara AR y legibilidad — todos pendientes
 
-1. Obtener ubicación, enviar la app al fondo o bloquear pantalla durante más de 2 min y volver.
-2. Repetir cambiando permisos/proveedores en ajustes.
+### A-01. Entrada y respaldo 2D
 
-Esperado: suscripciones de ubicación detenidas fuera de `STARTED` y reanudadas al volver visible, con permisos/proveedores/edad revalidados. No hay seguimiento en segundo plano. Verificar la suspensión real con herramientas/logs del sistema si se necesita evidencia: no basta con que un marcador deje de moverse. Una posición nueva puede llegar inmediatamente y evitar que se alcance a ver el aviso antiguo.
+- Probar permiso de cámara denegado/concedido, compatibilidad desconocida, equipo sin ARCore y ARCore preparado.
+- **Esperado:** aviso y acceso a brújula/2D si no puede abrir AR; sin bucles ni cierres. No confundir servicios instalados con tracking validado.
+- Inicio no debe ofrecer controles de riesgo, escenarios ni altura de agua. AR no debe generar volumen/superficie azul ni controles de tirante.
 
-### G-05. Posición real fuera de Carmen
+### A-02. Calibración y fijación del piso
 
-1. Si el móvil de prueba está fuera de la caja del mapa, conceder ubicación y esperar fix. En emulador puede usarse una ubicación de prueba fuera de la ciudad para comprobar la UI, pero no acredita GPS real ni AR.
-2. Verificar el aviso **«GPS fuera del mapa de Carmen. Pulsa C para ver la ciudad.»** y el marcador en la posición recibida, aunque el fondo local no contenga calles allí.
-3. Pulsar **C**: debe verse Carmen sin seguimiento. Pulsar **◎**: debe volver al marcador y seguirlo.
-4. Distinguir fuera de caja cartográfica de fuera de cobertura de cálculos: esta última es un radio de **80 km** alrededor de 18.6511, -91.8034.
+- Mirar al horizonte y mantener cámara/brújula quietas al menos 1,2 s dentro de 3°. Mover durante la espera y probar orientación vertical para verificar que no se da por calibrada indebidamente.
+- Apuntar al piso texturizado: la mira y **Fijar suelo** deben reflejar un plano horizontal ascendente válido. No colocar automáticamente ni por toque genérico.
+- Una mesa también puede detectarse: el texto debe exigir elegir el piso real. Registrar giro contra una referencia de rumbo independiente, lejos de metales.
 
-Esperado: el marcador no se traslada artificialmente a Carmen. Más allá de la cobertura de cálculos, distancias/rumbo/refugio se calculan desde la colonia y se identifican como demo; no se dibuja como real una línea al refugio desde la ubicación lejana. Elegir colonia no cambia la posición GPS.
+### A-03. Flechas pequeñas y cotas, sin agua
 
-### G-06. Selección automática y consulta manual — pendiente en dispositivo
+- Con suelo fijado y destino/rumbo disponibles, comprobar dos flechas de dimensiones nominales **25 × 25 cm** cada una, próximas al suelo, sin letreros 3D gigantes.
+- Medir de forma segura la regla de **1 m** y las cotas **0, 0,5 y 1 m** desde el plano elegido. No son altura de agua ni nivel del mar; el HUD debe explicarlo.
+- Cambiar distancia al destino mediante datos de prueba: la geometría no debe crecer por los kilómetros GPS. Verificar desde varias distancias de cámara sin exigir tamaño constante en píxeles.
+- Sin destino o sin calibración, no debe aparecer una flecha direccional inventada; las cotas pueden permanecer. No hay ajustes de agua que probar.
 
-1. Con permisos y ubicación activa dentro de la cobertura, abrir Inicio y esperar una posición válida. Debe aparecer **Más cercano a tu ubicación** con **Selección automática**, no una referencia demo.
-2. Abrir mapa/radar sin tocar marcadores. El refugio seleccionado debe coincidir con el primero del listado ordenado por distancia desde GPS/red.
-3. En un recorrido seguro o con posiciones controladas de emulador, desplazarse cerca de otro refugio registrado. Al aceptarse la nueva muestra, debe actualizarse el refugio seleccionado sin pulsar botones. El emulador prueba el flujo, no precisión de hardware.
-4. Tocar otro marcador/fila: debe mostrarse **Consulta manual**, conservando esa consulta aunque cambien las distancias. Pulsar **Automático**: vuelve a seleccionarse el más cercano al fix vigente, no el elegido al abrir la pantalla.
-5. Elegir colonia manual en Inicio con GPS válido: cambia la simulación, no el origen GPS de las distancias. Denegar permisos o esperar caducidad: se identifica el respaldo demo, sin prometer cercanía real.
-6. Repetir sin internet y con GPS activo. La selección entre los refugios locales no necesita Overpass; adquisición y precisión siguen dependiendo del dispositivo.
+### A-04. Nombre completo, fuente ampliada y cámara visible
 
-La suite `ShelterLocatorTest` contiene cuatro regresiones nuevas de esta selección con datos controlados: cambio de posición, consulta manual/retorno automático, selección retirada del catálogo y lista vacía. No comprueban permisos ni movimiento reales. La app elige entre las seis referencias de Carmen, por distancia en línea recta; no busca refugios nacionales ni confirma disponibilidad operativa.
+- Elegir el nombre de refugio más largo del catálogo y probar fuente/interfaz ampliadas, pantalla pequeña y temas Claro/Oscuro/Auto.
+- **Esperado:** nombre completo legible sin elipsis ni recorte; distancia, rumbo, instrucción y estados accesibles desplazando el panel. Botones Fijar/Reubicar y Recalibrar alcanzables; respetar barras del sistema.
+- El HUD no debe tapar toda la cámara ni cortar contenido sin posibilidad de desplazamiento. Comprobar mira, flechas y regla; texto informativo de alto contraste sobre imágenes claras/oscuras.
+- Repetir con poca luz en un entorno seguro: separar legibilidad del panel de tracking degradado. No marcarlo aprobado solo porque el layout existe en código.
 
-### G-07. Procedencia, costos y privacidad visibles — pendiente en dispositivo
+### A-05. Reubicar, recalibrar y recuperar tracking
 
-Abrir **Metodología y aviso** y revisar que explica selección GPS/red, cartografía OSM vía Overpass, atribución/ODbL, ausencia de tarifa/clave de pago en la integración pública actual, posibles costos de datos móviles y necesidad de otra infraestructura para uso masivo. Verificar que ya no dice que nunca consulta servidores. La consulta de mapa es una caja fija de Carmen: no incluye coordenadas GPS del usuario ni imágenes; el servidor sí conoce la IP. Políticas oficiales y detalles en el README.
+- **Reubicar suelo** debe retirar el anclaje y permitir fijar otro; **Recalibrar rumbo** reinicia orientación mirando al horizonte, no mueve por sí sola el piso.
+- Provocar de forma segura falta de luz/textura o movimiento excesivo: mostrar aviso y ocultar geometría si no hay tracking de cámara/ancla. Recuperar condiciones y registrar comportamiento real.
+- Probar cámara ocupada/error, salir/volver y sesión nueva. Nueva sesión debe descartar ancla/norte previos. Limpiar un aviso al reanudar no equivale a recuperar tracking.
+- Registrar escala medida, error de rumbo, deriva y tiempo de recuperación; no inferir exactitud por la apariencia del ancla.
 
-## 6. AR en móvil — todos los casos pendientes
+### A-06. AR offline preparado
 
-### A-01. Entrada, permisos y respaldo
+- Tras preparar mapa y servicios AR, cerrar y abrir sin red; repetir calibración, suelo, lectura y respaldo 2D.
+- **Esperado:** AR/cálculos locales no consultan Overpass para orientar. GPS offline depende de señal/sistema; ARCore no preparado puede bloquear la primera sesión offline y debe registrarse como tal.
 
-1. Con internet para preparar servicios, abrir AR. Anotar comprobación de compatibilidad e instalación/actualización de Servicios de Google Play para RA si se solicita.
-2. Denegar cámara y verificar el aviso y la alternativa **Usar brujula**. Volver a intentar concediendo permiso; si está bloqueado, hacerlo en ajustes de la app.
-3. En móvil incompatible, comprobar aviso y acceso a mapa/brújula 2D; no marcar AR como aprobada.
-4. Si falla la sesión en un equipo compatible, capturar el error mostrado, permisos, versión de servicios y si otra app usa la cámara.
+## 7. Criterio de cierre y plantilla
 
-Esperado: sin autorización no hay cámara AR; comprobación desconocida o incompatibilidad se informa y no impide las vistas 2D. Una comprobación de compatibilidad exitosa no prueba tracking ni escala.
+La ejecución JVM/build/Lint final y la reinstalación del APK final están realizadas; falta completar, o justificar como bloqueados, los casos manuales relevantes antes de declarar validado el flujo actual. Fallos de archivo/almacenamiento, obligatoriedad, GPS lejano, escala y fuente grande no se sustituyen por el arranque histórico. Ningún resultado de este protocolo certifica seguridad de evacuación.
 
-### A-02. Calibración de rumbo y fijación explícita de suelo
+| Campo | Registro |
+|---|---|
+| Fecha / responsable | Pendiente |
+| Revisión / cambios sin commit / APK | Pendiente |
+| Dispositivo / Android / ARCore | Pendiente |
+| Caso / red / copia / permisos / fuente e iluminación | Pendiente |
+| Esperado / observado / duración | Pendiente |
+| Estado / evidencia / incidencia | Pendiente |
 
-1. En un lugar seguro, iluminado, con piso texturizado, sostener el móvil en vertical y mirar **al horizonte**, lejos de imanes/estructuras metálicas. Esperar tracking y rumbo; la calibración inicial requiere mantener cámara y brújula estables durante **al menos 1,2 s**, con una ventana de **3°** respecto a sus muestras iniciales.
-2. Pulsar **Calibrar rumbo** mirando al horizonte y mantener quietud durante esa ventana. Comprobar que superar 3° en cámara o brújula reinicia la espera y que perder tracking/rumbo/orientación válida reinicia la ventana; mirar casi verticalmente al suelo/cielo impide calibrar. Esta comprobación física sigue pendiente; no queda probada por instalar el APK.
-3. Inclinar la cámara para colocar la mira sobre el **piso, no una mesa**. Mover lentamente hasta detectar un plano y habilitar **Fijar suelo**; pulsarlo.
-4. Comprobar que el anclaje no se colocó automáticamente al detectar un plano y que el volumen se apoya en la referencia elegida, desplazado hacia delante para poder verlo.
-5. Girar lentamente unos 90° y 180° sin cambiar la ubicación de prueba: las señales deben conservar una dirección coherente en el mundo AR hacia el rumbo del refugio, no girar arbitrariamente con el plano detectado.
-6. Contrastar rumbo con una referencia independiente razonable, registrar discrepancia y entorno. No afirmar precisión angular sin medirla.
+**Resumen automatizado actual (ejecutado por el agente el 24 de noviembre de 2026):** comando final JVM/build debug/Lint offline → `BUILD SUCCESSFUL`; 117 pruebas, 0 fallos, 0 errores y 0 omitidas. Lint confirmado: 0 errores, 9 avisos y 3 sugerencias.
 
-Esperado: se relacionan rumbo cámara/brújula y ejes AR; el yaw arbitrario del plano no se trata como norte. ARCore detecta planos ascendentes, **no sabe distinguir semánticamente mesa y suelo**: si se fija una mesa por error, el nivel cero queda mal. La persona debe elegir el piso correcto. Si no hay sensor de rumbo o calibración, no aparecen las señales direccionales 3D; documentar esa limitación.
-
-### A-03. Reubicar y recalibrar no son lo mismo
-
-1. Con suelo fijado, pulsar **Reubicar**. Volver a apuntar al piso y confirmar **Fijar suelo** en otro punto.
-2. Para corregir orientación, levantar la cámara hacia el horizonte y pulsar **Calibrar rumbo** de nuevo.
-3. Salir con `✕`/Atrás y abrir AR otra vez; repetir la preparación de la sesión, sin suponer anclaje persistente. El callback de sesión nueva descarta ancla y norte anteriores, reinicia la calibración, solicita calibrar de nuevo y limpia el error de sesión.
-4. Probar aparte reanudación de sesión: el callback limpia el error mostrado. Comprobar tracking y contenido real; borrar el mensaje no demuestra recuperación ni equivale a crear una sesión nueva.
-
-Esperado: Reubicar cambia la colocación; Calibrar rumbo reinicia la ventana de estabilidad para ajustar orientación. No se deben confundir con corregir la ubicación GPS ni con recalibrar el modelo de inundación. Los callbacks de sesión se han contrastado por lectura, no validado físicamente.
-
-### A-04. Tirante 0–3 m y señales flotantes
-
-1. Con piso fijado, usar `−` hasta **0.00 m**: no debe generarse volumen ni superficie de agua. Pueden quedar huella, borde, regla y rótulos.
-2. Usar `+` en pasos de **0.10 m**, observar 0.10, 0.50, 1.00 y **3.00 m**; no debe rebasar los extremos.
-3. Comprobar regla cada **0.25 m** y rótulo de valor manual; **Restablecer al modelo** debe recuperar el escenario/colonia. Con tirante positivo, verificar visualmente que la tapa es horizontal y cubre el volumen: el `PlaneNode` corregido define tamaño en **XZ, Y de tamaño cero**, y posición a `altura + 0.004 m`. La normal por sí sola no cambia los vértices de la geometría. Esta corrección está leída en fuente, no comprobada en cámara.
-4. Con dirección calibrada, observar las flechas a **1.15 m** y letrero de refugio a **1.55 m** sobre el plano, no pegados al piso. Distinguir ese letrero del rótulo de altura del agua.
-5. Si es posible, usar una referencia física medida y registrar error de escala/deriva. Estas alturas son parámetros del código, no mediciones físicas ya confirmadas.
-
-Esperado: visualización demostrativa, no medición real del agua. La flecha expresa dirección en línea recta, sin rutas viales, detección de obstáculos ni calles anegadas. En origen simulado debe identificarse como demo.
-
-### A-05. Poca luz y pérdida/recuperación de tracking
-
-1. Con sesión funcionando, reducir iluminación de forma segura o apuntar a una superficie con pocas referencias; repetir con movimientos más rápidos sin riesgo de golpear el móvil.
-2. Registrar **AR · sin seguimiento** y mensajes: falta de luz, exceso de movimiento, pocas referencias, mal estado o cámara ocupada según lo que ARCore reporte. No todos los dispositivos producen todos los motivos.
-3. Volver a buena luz/suelo texturizado y mover lentamente. Si no recupera, salir y abrir AR; cerrar otras apps de cámara cuando corresponda.
-
-Esperado: no confundir geometría retenida con tracking correcto. Mostrar instrucciones útiles; registrar si el anclaje deriva o exige Reubicar/Calibrar rumbo después de recuperar. No dar por probado el error de sesión por observar solo pérdida de tracking: son estados distintos.
-
-### A-06. AR online y offline
-
-1. Completar primero A-01/A-02 con red y servicios AR preparados.
-2. Salir de AR, desactivar Wi-Fi/datos, mantener ubicación habilitada si se desea GPS y abrir AR de nuevo.
-3. Repetir fijación, calibración, ajustes y reubicación; revisar radar/mapa con respaldo local.
-4. Registrar aparte cualquier fallo de comprobación/servicios AR. No prometer primera instalación ni primera sesión AR offline en un equipo sin preparar.
-
-Esperado: la geometría, escenarios, refugios y sensores no necesitan datos de Overpass para renderizarse. Su disponibilidad sigue dependiendo de hardware, permisos, servicios AR y muestras de ubicación/brújula. Una prueba offline satisfactoria en un equipo no certifica todos los modelos.
-
-## 7. Apariencia — pendiente
-
-1. En inicio elegir **Claro**: fondo blanco y texto oscuro; recorrer mapa, radar, refugios y metodología, diálogos y botones.
-2. Elegir **Oscuro** (modo AMOLED): fondo negro puro, superficies grises, texto claro y mapa adaptado, sin la antigua base azul ni degradados.
-3. Elegir **Auto** y cambiar el tema del sistema; comprobar que lo sigue.
-4. Cerrar y abrir la app para verificar la preferencia persistida. Revisar barras del sistema y legibilidad con luz exterior, fuentes grandes y pantalla pequeña.
-5. Abrir AR en Claro y Oscuro: el HUD sobre cámara conserva fondos oscuros/translúcidos para legibilidad. Se mantienen acentos/colores de agua y riesgo, no es blanco y negro absoluto.
-
-Esperado: opciones reales de UI **Auto / Claro / Oscuro**, esta última con fondo `#000000`; Claro `#FFFFFF`. No afirmar accesibilidad o legibilidad exterior validada hasta registrar resultados.
-
-## 8. Plantilla de resultados y criterio de cierre
-
-| Caso | Estado registrado | Resultado observado / evidencia | Equipo, fecha y notas |
-|---|---|---|---|
-| JVM offline y build debug | Pasa (reportado) | Comando combinado de la sección 2 → `BUILD SUCCESSFUL`, con JBR de Android Studio | Registro actualizado 2026-11-23; no extrapolar a cambios posteriores |
-| Instalación debug | Pasa (reportado) | Agente: `adb install -r` → `Success` | M2007J20CG, ARCore instalado |
-| Lanzamiento/proceso | Pasa, alcance básico (reportado) | `am start MainActivity` exitoso; proceso vivo, sin cierre observado en logs propios | No acredita interacción ni estabilidad prolongada |
-| Interacción automatizada con mapa/AR | Bloqueado | Dump de UI de SystemUI/pantalla de bloqueo; no se interactuó | M2007J20CG; sin pruebas físicas |
-| Estabilidad AR y proyección del mapa (JVM) | Pasa | 8 casos `ArAlignmentTest` y 4 `MapProjectionTest`, incluidos en las 75 pruebas aprobadas | Datos controlados, no hardware |
-| Release y tamaños actuales | Pendiente | No se aportó build release ni medición | Cifras anteriores históricas |
-| M-01 a M-06 | Pendiente | Registrar cada caso por separado al ejecutar | — |
-| G-01 a G-07 | Pendiente | Registrar cada caso por separado al ejecutar | — |
-| A-01 a A-06 | Pendiente | Registrar cada caso por separado al ejecutar | — |
-| Apariencia | Pendiente | — | — |
-
-Antes de declarar validada funcionalmente una versión de demostración: conservar la evidencia del build/APK instalado, repetir las suites tras los cambios posteriores (incluidas las nuevas pruebas de estabilidad), desbloquear el móvil y completar o justificar cada caso manual. Mantener fallos y casos no reproducidos explícitos; no extrapolar a otros teléfonos, rendimiento, autonomía o condiciones meteorológicas.
-
-La aprobación de estas pruebas funcionales **no habilita uso operativo**: siguen pendientes validación oficial de refugios/capacidades/accesibilidad, modelo de riesgo y datos hidrometeorológicos oficiales, rutas transitables, firma de producción y pruebas de campo controladas. No se proporciona predicción exacta ni garantía de seguridad.
+**Resumen de instalación/interacción:** instalación y `am start` exitosos antes de los últimos ajustes; UIAutomator bloqueado por timeout de 20 s. APK final reinstalado después con `Success`, sin comprobar su apertura ni interacción física. GPS, AR y casos funcionales manuales/de campo pendientes.

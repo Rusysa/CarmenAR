@@ -11,6 +11,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -41,8 +42,16 @@ data class DeviceLocation(
     val providersEnabled: Boolean? = null,
     val permissionGranted: Boolean = false,
     val isListening: Boolean = false,
+    val gpsEnabled: Boolean? = null,
+    val networkEnabled: Boolean? = null,
+    val precisePermissionGranted: Boolean = false,
+    val acquisitionTimedOut: Boolean = false,
 ) {
-    val hasFix: Boolean get() = lat != null && lon != null
+    val hasFix: Boolean
+        get() = lat != null && lon != null && lat.isFinite() && lon.isFinite() &&
+            lat in -90.0..90.0 && lon in -180.0..180.0
+    val hasUsableFix: Boolean
+        get() = hasFix && permissionGranted && providersEnabled != false && !isStale
     val isStale: Boolean
         get() = hasFix && (ageMillis == null || ageMillis > LocationFixPolicy.MAX_FIX_AGE_MILLIS)
 
@@ -52,6 +61,7 @@ data class DeviceLocation(
             !permissionGranted -> "Permite el acceso a la ubicación en los ajustes de la app."
             providersEnabled == false -> "Activa la ubicación del dispositivo (GPS o red)."
             !isListening -> "Ubicación en pausa o no disponible."
+            acquisitionTimedOut -> "Sin muestra nueva tras 20 s; la búsqueda continúa. Prueba al aire libre."
             isStale -> "La última ubicación está desactualizada; buscando una nueva señal."
             !hasFix -> "Buscando ubicación GPS o de red…"
             else -> "Ubicación actualizada."
@@ -74,7 +84,21 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
         val handler = Handler(Looper.getMainLooper())
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         var active = false
+        var continuousListening = false
         var receiverRegistered = false
+        var generation = 0L
+        var acquisitionStartedNanos = 0L
+        val currentRequests = mutableListOf<CancellationSignal>()
+        val currentTimeout = Runnable {
+            currentRequests.forEach { it.cancel() }
+            currentRequests.clear()
+            if (active) {
+                location = location.copy(
+                    acquisitionTimedOut = (location.elapsedRealtimeNanos ?: 0L) < acquisitionStartedNanos,
+                    isListening = continuousListening,
+                )
+            }
+        }
 
         fun updateAge() {
             val fix = location.elapsedRealtimeNanos?.let { LocationFixPolicy.Fix(it, location.accuracyM) }
@@ -101,6 +125,8 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
                 timeMillis = candidate.time,
                 elapsedRealtimeNanos = candidate.elapsedRealtimeNanos,
                 ageMillis = LocationFixPolicy.ageMillis(fix, now),
+                acquisitionTimedOut = location.acquisitionTimedOut &&
+                    candidate.elapsedRealtimeNanos < acquisitionStartedNanos,
             )
         }
 
@@ -115,12 +141,17 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
 
         fun stopUpdates() {
             active = false
+            continuousListening = false
+            generation++
+            handler.removeCallbacks(currentTimeout)
+            currentRequests.forEach { it.cancel() }
+            currentRequests.clear()
             try {
                 manager?.removeUpdates(listener)
             } catch (_: SecurityException) {
                 // Puede revocarse el permiso entre la comprobacion y la baja.
             }
-            location = location.copy(isListening = false)
+            location = location.copy(isListening = false, acquisitionTimedOut = false)
         }
 
         fun refresh() {
@@ -138,6 +169,9 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
             }
             location = location.copy(
                 permissionGranted = allowed,
+                precisePermissionGranted = hasPreciseLocationPermission(context),
+                gpsEnabled = states[LocationManager.GPS_PROVIDER],
+                networkEnabled = states[LocationManager.NETWORK_PROVIDER],
                 providersEnabled = when {
                     states.values.any { it == true } -> true
                     states.values.any { it == null } -> null
@@ -148,6 +182,8 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
                 !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             ) return
             active = true
+            acquisitionStartedNanos = SystemClock.elapsedRealtimeNanos()
+            val requestGeneration = generation
             providers.forEach { provider ->
                 if (states[provider] != true) return@forEach
                 // La lectura de cache y la suscripcion fallan de forma independiente, tambien entre proveedores.
@@ -166,13 +202,32 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
                         listener,
                         Looper.getMainLooper(),
                     )
+                    continuousListening = true
                     location = location.copy(isListening = true)
                 } catch (_: SecurityException) {
                     // Un fallo de GPS no debe impedir intentar la red.
                 } catch (_: IllegalArgumentException) {
                     // Continuar con el siguiente proveedor si este no esta disponible.
                 }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val cancellation = CancellationSignal()
+                    currentRequests += cancellation
+                    try {
+                        manager.getCurrentLocation(provider, cancellation, context.mainExecutor) { value ->
+                            // Cancelar no garantiza que un resultado ya encolado deje de llegar.
+                            if (active && generation == requestGeneration && !cancellation.isCanceled) {
+                                value?.let(::publish)
+                            }
+                        }
+                        location = location.copy(isListening = true)
+                    } catch (_: SecurityException) {
+                        // Con permiso aproximado puede funcionar red aunque GPS no este permitido.
+                    } catch (_: IllegalArgumentException) {
+                        // Las actualizaciones continuas siguen siendo el fallback.
+                    }
+                }
             }
+            if (location.isListening) handler.postDelayed(currentTimeout, CURRENT_FIX_TIMEOUT_MILLIS)
         }
 
         val receiver = object : BroadcastReceiver() {
@@ -181,7 +236,9 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
         val ticker = object : Runnable {
             override fun run() {
                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-                if (hasLocationPermission(context) != location.permissionGranted) refresh() else updateAge()
+                if (hasLocationPermission(context) != location.permissionGranted ||
+                    hasPreciseLocationPermission(context) != location.precisePermissionGranted
+                ) refresh() else updateAge()
                 handler.postDelayed(this, 1_000L)
             }
         }
@@ -212,7 +269,12 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
 
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> startForeground()
+                Lifecycle.Event.ON_START -> startForeground()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (hasLocationPermission(context) != location.permissionGranted ||
+                        hasPreciseLocationPermission(context) != location.precisePermissionGranted
+                    ) refresh()
+                }
                 Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> stopForeground()
                 else -> Unit
             }
@@ -228,6 +290,11 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
 
     return location
 }
+
+internal const val CURRENT_FIX_TIMEOUT_MILLIS = 20_000L
+
+private fun hasPreciseLocationPermission(context: Context): Boolean =
+    context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 fun hasLocationPermission(context: Context): Boolean {
     val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
