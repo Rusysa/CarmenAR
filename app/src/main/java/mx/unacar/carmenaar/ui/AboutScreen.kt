@@ -68,8 +68,9 @@ fun AboutScreen(
                     Text(
                         text = "CarmenAR proyecta sobre la camara un volumen azul con la altura " +
                             "estimada del agua y una ruta direccional hacia el refugio temporal mas " +
-                            "cercano. Toda la informacion viaja dentro del APK: no se consulta " +
-                            "ningun servidor y no se requiere internet.",
+                            "cercano. Incluye un mapa vectorial offline con calles, costa y refugios " +
+                            "georreferenciados. Toda la informacion viaja dentro del APK: no se " +
+                            "consulta ningun servidor y no se requiere internet.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -100,6 +101,27 @@ fun AboutScreen(
                             "rumbo inicial con trigonometria esferica. La brujula usa el sensor de " +
                             "rotacion del telefono y se corrige con la declinacion magnetica local " +
                             "(-1 grado). El tiempo de caminata se estima a 72 metros por minuto.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CarmenTextDim,
+                    )
+                }
+            }
+
+            CarmenCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    SectionLabel("Mapa base y licencia")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "\u00A9 OpenStreetMap contributors\n\n" +
+                            "El mapa de calles, costa y cuerpos de agua es un extracto simplificado " +
+                            "de OpenStreetMap distribuido bajo la licencia Open Database License " +
+                            "(ODbL 1.0). Se descargo una sola vez el 23 de noviembre de 2026 y viaja " +
+                            "dentro del APK; la app no descarga teselas ni consulta servidores en " +
+                            "tiempo de ejecucion.\n\n" +
+                            "El extracto cubre aproximadamente 18.610-18.690 N y 91.880-91.740 O. " +
+                            "Los refugios se dibujan con sus coordenadas del repositorio local y no " +
+                            "forman parte del mapa base de OpenStreetMap.\n\n" +
+                            "Licencia: https://www.openstreetmap.org/copyright",
                         style = MaterialTheme.typography.bodyMedium,
                         color = CarmenTextDim,
                     )

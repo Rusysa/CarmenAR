@@ -11,6 +11,7 @@ La aplicación opera sin internet una vez instalada. Incluye un modo de realidad
 - Estimación visual de tirante de agua por colonia y escenario.
 - Selección manual o automática de colonia, con GPS cuando está disponible.
 - Localización del refugio temporal más cercano.
+- Mapa vectorial offline con calles, costa, cuerpos de agua y refugios georreferenciados.
 - Brújula y radar 2D sin conexión.
 - Vista AR con plano horizontal, volumen azul procedimental, regla graduada cada 25 cm y chevrones hacia el refugio.
 - Respaldo para GPS fuera del área de Ciudad del Carmen: usa el centro de la colonia seleccionada.
@@ -21,13 +22,14 @@ La aplicación opera sin internet una vez instalada. Incluye un modo de realidad
 El proyecto es compilable y contiene:
 
 - Datos locales en `app/src/main/assets/refugios_carmen.json`.
+- Extracto cartográfico offline en `app/src/main/assets/mapa_carmen.json` (calles, costa y agua de OpenStreetMap).
 - Cuatro colonias objetivo: Playón, Aviación, Centro y Renovación.
 - Seis refugios o sedes reales de referencia pública: UNACAR Campus II, Cancha Revolución, Unidad Deportiva 20 de Noviembre, DIF Carmen, Sección 47 y Centro Cultural Universitario.
 - Cinco escenarios de alerta precargados.
 - Lógica geodésica Haversine y cálculo de rumbo.
 - Motor demostrativo de riesgo/tirante.
 - Sensores de ubicación y orientación.
-- Inicio, radar, lista de refugios, metodología y vista AR.
+- Inicio, mapa, radar, lista de refugios, metodología y vista AR.
 
 ## Arquitectura
 
@@ -39,18 +41,19 @@ Android OS
 └── Permisos de cámara y ubicación
             ↓
 Capa Core (Kotlin)
-├── data: org.json + assets/refugios_carmen.json
+├── data: org.json + assets/refugios_carmen.json + assets/mapa_carmen.json
 ├── domain: GeoUtils, RiskEngine, ShelterLocator
 ├── sensors: ubicación y encabezado del dispositivo
 └── ui: Jetpack Compose
             ↓
 Presentación/renderizado
+├── Mapa vectorial offline (Canvas)
 ├── Brújula/radar 2D
 ├── ARSceneView
 └── Mallas procedimentales: CubeNode, PlaneNode, TubeNode y TextNode
 ```
 
-La aplicación no usa modelos 3D externos ni servicios web. SceneView genera los elementos visuales por código.
+La aplicación no usa modelos 3D externos ni servicios web. SceneView genera los elementos visuales por código y el mapa se dibuja con Canvas a partir de geometría empaquetada.
 
 ## Stack
 
@@ -123,13 +126,26 @@ Durante el desarrollo se contrastaron las ubicaciones con OpenStreetMap/Nominati
 
 Si en el futuro se incrusta cartografía de OpenStreetMap debe mostrarse la atribución **© OpenStreetMap contributors** y respetarse la licencia ODbL y la política de uso de servidores de teselas.
 
+### Mapa offline y atribución
+
+`app/src/main/assets/mapa_carmen.json` es un extracto vectorial simplificado de OpenStreetMap (ODbL 1.0) con:
+
+- `calles`: 1,824 tramos clasificados como `trunk`, `primary`, `secondary`, `tertiary` y `residential`.
+- `costa`: 15 tramos de línea de costa.
+- `agua`: 21 polígonos de cuerpos de agua.
+- `meta`: fuente, atribución, licencia, fecha, centro y caja geográfica.
+
+La app dibuja esta geometría con Compose Canvas (proyección equirectangular local, paneo y zoom) y muestra de forma permanente **© OpenStreetMap contributors · ODbL** en la esquina inferior del mapa. No se descargan teselas ni se consulta ningún servidor en tiempo de ejecución.
+
+El extracto cubre aproximadamente 18.610–18.690 N y 91.880–91.740 O. Fue descargado una sola vez el 23 de noviembre de 2026 mediante Overpass API y simplificado con Ramer–Douglas–Peucker para reducir el tamaño del APK. La geometría es demostrativa y no sustituye un mapa oficial ni un servicio de navegación.
+
 ## Permisos
 
 - `CAMERA`: vista AR.
 - `ACCESS_FINE_LOCATION` y `ACCESS_COARSE_LOCATION`: posicionamiento y refugio cercano.
-- `INTERNET`: retirado del manifiesto resultante para mantener la app offline.
+- `INTERNET`: retirado del manifiesto resultante para mantener la app offline, incluido el mapa vectorial.
 
-Las funciones de brújula/radar pueden utilizarse aunque ARCore no esté disponible. Si el GPS está fuera del área de CarmenAR, se usa la colonia seleccionada como origen demostrativo.
+Las funciones de brújula/radar y el mapa pueden utilizarse aunque ARCore no esté disponible. Si el GPS está fuera del área de CarmenAR, se usa la colonia seleccionada como origen demostrativo.
 
 ## Pruebas
 
@@ -150,10 +166,10 @@ En la compilación realizada durante el desarrollo:
 
 | Variante | Tamaño observado |
 |---|---:|
-| Debug | 33.12 MB |
-| Release arm64-v8a | 11.18 MB |
+| Debug | 33.20 MB |
+| Release arm64-v8a | 11.24 MB |
 
-El objetivo original era un APK menor a 15 MB. El release actual cumple ese objetivo en ARM64 después de excluir las bibliotecas nativas `x86_64` usadas por el emulador.
+El objetivo original era un APK menor a 15 MB. El release actual cumple ese objetivo en ARM64 después de excluir las bibliotecas nativas `x86_64` usadas por el emulador. El mapa vectorial añade aproximadamente 166 KB al APK (el asset se comprime durante el empaquetado).
 
 El tamaño real puede variar según la versión de Android Studio, el SDK y las dependencias utilizadas.
 
@@ -166,6 +182,8 @@ El tamaño real puede variar según la versión de Android Studio, el SDK y las 
 - DIF Carmen, Sección 47 y las colonias usan referencias cartográficas aproximadas, no levantamientos de campo.
 - No hay datos hidrometeorológicos oficiales en tiempo real.
 - La ruta es una dirección geométrica: no implementa navegación vial ni evita calles anegadas.
+- El mapa es un extracto simplificado de OpenStreetMap: no incluye sentido vial, nombres de calles completos, banquetas ni datos en tiempo real.
+- El mapa no reemplaza una aplicación de navegación y puede no reflejar cambios recientes en la ciudad.
 - No debe usarse para decidir una evacuación real sin validar la información.
 
 ## Próximos pasos para operación real

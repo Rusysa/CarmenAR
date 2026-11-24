@@ -42,6 +42,7 @@ import mx.unacar.carmenaar.ui.theme.CarmenTextDim
 
 private enum class Pantalla {
     INICIO,
+    MAPA,
     RADAR,
     REFUGIOS,
     ACERCA,
@@ -160,7 +161,7 @@ private fun CarmenApp(dataset: CarmenDataset) {
 
     // Fuera del area de cobertura (emulador o viaje): se navega desde la colonia.
     val fueraDeArea = ubicacion.lat != null && ubicacion.lon != null &&
-        !CarmenCoverage.dentroDelArea(ubicacion.lat!!, ubicacion.lon!!)
+        !CarmenCoverage.dentroDelArea(ubicacion.lat, ubicacion.lon)
     val usandoOrigenColonia = !ubicacion.hasFix || fueraDeArea
     val origenLat = if (fueraDeArea) colonia.lat else (ubicacion.lat ?: colonia.lat)
     val origenLon = if (fueraDeArea) colonia.lon else (ubicacion.lon ?: colonia.lon)
@@ -215,9 +216,21 @@ private fun CarmenApp(dataset: CarmenDataset) {
                     onEscenarioChange = { escenarioId = it },
                     onColoniaChange = { coloniaOverrideId = it },
                     onAbrirAr = { intentarAbrirAr() },
+                    onAbrirMapa = { pantalla = Pantalla.MAPA.name },
                     onAbrirRadar = { pantalla = Pantalla.RADAR.name },
                     onAbrirRefugios = { pantalla = Pantalla.REFUGIOS.name },
                     onAbrirAcerca = { pantalla = Pantalla.ACERCA.name },
+                )
+
+                Pantalla.MAPA -> MapScreen(
+                    refugios = cercanos,
+                    colonias = dataset.colonias,
+                    coloniaActualId = colonia.id,
+                    origenLat = origenLat,
+                    origenLon = origenLon,
+                    origenEsReal = !usandoOrigenColonia,
+                    heading = heading,
+                    onBack = { pantalla = Pantalla.INICIO.name },
                 )
 
                 Pantalla.RADAR -> RadarScreen(

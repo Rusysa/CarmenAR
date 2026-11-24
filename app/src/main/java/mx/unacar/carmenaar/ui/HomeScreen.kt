@@ -73,6 +73,7 @@ fun HomeScreen(
     onEscenarioChange: (String) -> Unit,
     onColoniaChange: (String?) -> Unit,
     onAbrirAr: () -> Unit,
+    onAbrirMapa: () -> Unit,
     onAbrirRadar: () -> Unit,
     onAbrirRefugios: () -> Unit,
     onAbrirAcerca: () -> Unit,
@@ -342,6 +343,17 @@ fun HomeScreen(
         )
 
         Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = onAbrirMapa,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text("Mapa de refugios y calles")
+        }
+
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
                 onClick = onAbrirRadar,
