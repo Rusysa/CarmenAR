@@ -12,7 +12,7 @@ La aplicación opera sin internet una vez instalada. Incluye un modo de realidad
 - Selección manual o automática de colonia, con GPS cuando está disponible.
 - Localización del refugio temporal más cercano.
 - Brújula y radar 2D sin conexión.
-- Vista AR con plano horizontal, volumen azul procedimental y chevrones hacia el refugio.
+- Vista AR con plano horizontal, volumen azul procedimental, regla graduada cada 25 cm y chevrones hacia el refugio.
 - Respaldo para GPS fuera del área de Ciudad del Carmen: usa el centro de la colonia seleccionada.
 - Información metodológica y advertencias dentro de la aplicación.
 
@@ -112,6 +112,17 @@ resultado limitado a [0.00, 3.00] metros
 
 No sustituye el modelo oficial de Protección Civil, CONAGUA o el programa municipal de protección civil.
 
+### Procedencia de las coordenadas
+
+Durante el desarrollo se contrastaron las ubicaciones con OpenStreetMap/Nominatim y con los mapas públicos de Waze. Los valores quedan embebidos en el APK: la aplicación no consulta OpenStreetMap en tiempo de ejecución.
+
+- Coordenadas de OpenStreetMap: Campus II de UNACAR y Centro Cultural Universitario.
+- Coordenadas de Waze: Unidad Deportiva 20 de Noviembre y Cancha Revolución.
+- Referencia cartográfica aproximada: DIF Carmen, Sección 47 y las colonias.
+- La cota del terreno y los tirantes siguen siendo demostrativos.
+
+Si en el futuro se incrusta cartografía de OpenStreetMap debe mostrarse la atribución **© OpenStreetMap contributors** y respetarse la licencia ODbL y la política de uso de servidores de teselas.
+
 ## Permisos
 
 - `CAMERA`: vista AR.
@@ -151,7 +162,8 @@ El tamaño real puede variar según la versión de Android Studio, el SDK y las 
 - ARCore puede estar ausente o no ser compatible.
 - ARCore no fue probado en campo con este repositorio.
 - La precisión de GPS, brújula y detección de planos depende del dispositivo y del entorno.
-- Las coordenadas de los lugares reales son aproximadas y no prueban que estén habilitados.
+- Las coordenadas de los lugares reales pueden ser aproximadas y no prueban que estén habilitados.
+- DIF Carmen, Sección 47 y las colonias usan referencias cartográficas aproximadas, no levantamientos de campo.
 - No hay datos hidrometeorológicos oficiales en tiempo real.
 - La ruta es una dirección geométrica: no implementa navegación vial ni evita calles anegadas.
 - No debe usarse para decidir una evacuación real sin validar la información.

@@ -4,7 +4,7 @@
     "version": "1.1.0-demo-real",
     "fecha_actualizacion": "2026-11-23",
     "coordenadas_origen": "WGS84 (EPSG:4326)",
-    "fuente": "Sitios reales e instituciones públicas de Ciudad del Carmen identificadas mediante fuentes públicas y cartográficas; posiciones aproximadas de demostración.",
+    "fuente": "Coordenadas contrastadas con OpenStreetMap/Nominatim (Campus II UNACAR, Centro Cultural UNACAR, calles del Centro), Waze (Unidad Deportiva 20 de Noviembre y Cancha Revolución) y sitios institucionales. Datos demostrativos.",
     "advertencia": "PROTOTIPO CONCEPTUAL. Estas ubicaciones son referencias públicas demostrativas y pueden no estar habilitadas, abiertas ni vigentes. No usar para decisiones reales de evacuación."
   },
   "escenarios": [
@@ -16,94 +16,94 @@
   ],
   "colonias": [
     { "id": "playon", "nombre": "Col. Playon", "lat": 18.6602, "lon": -91.8238, "cota_terreno": 1.7, "factor_riesgo": 1.45, "poblacion_aprox": 5200, "descripcion": "Zona baja cercana a la costa norte; drenaje pluvial limitado." },
-    { "id": "aviacion", "nombre": "Col. Aviacion", "lat": 18.6409, "lon": -91.7893, "cota_terreno": 2.1, "factor_riesgo": 1.2, "poblacion_aprox": 7800, "descripcion": "Colonia densamente poblada al sureste del centro historico." },
-    { "id": "centro", "nombre": "Col. Centro", "lat": 18.6511, "lon": -91.8034, "cota_terreno": 2.3, "factor_riesgo": 1.05, "poblacion_aprox": 9400, "descripcion": "Centro historico; edificios antiguos y calles estrechas." },
-    { "id": "renovacion", "nombre": "Col. Renovacion", "lat": 18.6476, "lon": -91.8142, "cota_terreno": 1.9, "factor_riesgo": 1.3, "poblacion_aprox": 6100, "descripcion": "Zona habitacional con escurrimientos hacia el poniente." }
+    { "id": "aviacion", "nombre": "Col. Aviacion", "lat": 18.6477, "lon": -91.8120, "cota_terreno": 2.1, "factor_riesgo": 1.2, "poblacion_aprox": 7800, "descripcion": "Zona de la Avenida Aviacion y colonia Aeropuerto, al oriente del centro." },
+    { "id": "centro", "nombre": "Col. Centro", "lat": 18.6400, "lon": -91.8364, "cota_terreno": 2.3, "factor_riesgo": 1.05, "poblacion_aprox": 9400, "descripcion": "Centro historico; edificios antiguos y calles estrechas." },
+    { "id": "renovacion", "nombre": "Col. Renovacion", "lat": 18.6410, "lon": -91.7810, "cota_terreno": 1.9, "factor_riesgo": 1.3, "poblacion_aprox": 6100, "descripcion": "Zona habitacional del oriente, con escurrimientos hacia la laguna." }
   ],
   "refugios": [
     {
       "id": "ref-01",
       "nombre": "Gimnasio Universitario / Polideportivo UNACAR Campus II",
       "direccion": "C. 31-A 26, Justo Sierra, 24166 Ciudad del Carmen",
-      "lat": 18.6523,
-      "lon": -91.8081,
+      "lat": 18.6525,
+      "lon": -91.8096,
       "capacidad": 500,
       "tipo": "Gimnasio universitario",
       "colonia": "centro",
       "accesible": true,
       "estado_operativo": "referencia_publica",
-      "fuente": "UNACAR Campus II; La Jornada Maya (27-jun-2024); referencia pública de Polideportivo",
-      "notas": "Lugar real identificado como referencia pública para atención temporal. No significa que esté abierto hoy."
+      "fuente": "OpenStreetMap/Nominatim: Universidad Autónoma del Carmen Campus II; La Jornada Maya (27-jun-2024)",
+      "notas": "Coordenada del Campus II tomada de OpenStreetMap. Lugar real de referencia; no significa que esté abierto hoy."
     },
     {
       "id": "ref-02",
       "nombre": "Cancha Revolución",
       "direccion": "Calle 31 / Calle 28, Centro, 24100 Ciudad del Carmen",
-      "lat": 18.6508,
-      "lon": -91.8022,
+      "lat": 18.6381,
+      "lon": -91.8341,
       "capacidad": 1000,
       "tipo": "Unidad deportiva",
       "colonia": "centro",
       "accesible": true,
       "estado_operativo": "referencia_publica",
-      "fuente": "La Jornada Maya (27-jun-2024); Waze/Google Maps; Dirección Calle 31, Centro",
-      "notas": "Inmueble público real usado en material informativo como posible refugio. Coordenada aproximada para la prueba."
+      "fuente": "La Jornada Maya (27-jun-2024); Waze: Cancha Revolución, Calle 31, Centro",
+      "notas": "Inmueble público real citado como posible refugio. Coordenada aproximada obtenida del mapa de Waze para Calle 31, Centro."
     },
     {
       "id": "ref-03",
       "nombre": "Unidad Deportiva 20 de Noviembre",
       "direccion": "Calle 26 / Av. 20 de Noviembre, Col. Revolución, Ciudad del Carmen",
-      "lat": 18.6457,
-      "lon": -91.7951,
+      "lat": 18.6523,
+      "lon": -91.8398,
       "capacidad": 600,
       "tipo": "Unidad deportiva",
-      "colonia": "aviacion",
+      "colonia": "playon",
       "accesible": true,
       "estado_operativo": "referencia_publica",
-      "fuente": "SEPROCI/Protección Civil 2022-2026; página pública de la Unidad Deportiva",
-      "notas": "Sitio real en Ciudad del Carmen. Referencia mostrada públicamente como posible centro deportivo temporal."
+      "fuente": "SEPROCI/Protección Civil (La Jornada Maya, 27-jun-2024); Waze: Unidad Deportiva 20 de Noviembre",
+      "notas": "Sitio real citado públicamente como posible centro deportivo temporal. Coordenada del mapa de Waze."
     },
     {
       "id": "ref-04",
       "nombre": "DIF Carmen",
       "direccion": "Calle 35 No. 204, Col. Héctor Pérez Martínez, 24110 Ciudad del Carmen",
-      "lat": 18.6500332,
-      "lon": -91.8259396,
+      "lat": 18.6500,
+      "lon": -91.8259,
       "capacidad": 150,
       "tipo": "Centro asistencial",
-      "colonia": "renovacion",
+      "colonia": "centro",
       "accesible": true,
       "estado_operativo": "referencia_publica",
-      "fuente": "Sitio oficial difcarmen.gob.mx; La Jornada Maya (27-jun-2024)",
-      "notas": "Ubicación institucional real. Coordenada publicada por difcarmen.gob.mx y referencias cartográficas públicas."
+      "fuente": "Sitio oficial difcarmen.gob.mx (Calle 35 No. 204); referencia cartográfica pública",
+      "notas": "Dirección institucional verificada; la coordenada es una referencia cartográfica aproximada de Calle 35, no un levantamiento de campo."
     },
     {
       "id": "ref-05",
       "nombre": "Sección 47 del STPRM",
       "direccion": "Av. Azucena, Fraccionamiento San Manuel, 24154 Ciudad del Carmen",
-      "lat": 18.6341,
-      "lon": -91.8172,
+      "lat": 18.6627,
+      "lon": -91.7973,
       "capacidad": 300,
       "tipo": "Sindicato",
       "colonia": "renovacion",
       "accesible": true,
       "estado_operativo": "referencia_publica",
-      "fuente": "La Jornada Maya (27-jun-2024); página oficial H. Sección 47 del STPRM",
-      "notas": "Local social real identificado públicamente como potencial refugio. Coordenada aproximada; no confirmar apertura sin Protección Civil."
+      "fuente": "La Jornada Maya (27-jun-2024); OpenStreetMap: Fraccionamiento San Manuel / Av. Azucena",
+      "notas": "Local social citado por Protección Civil como refugio. Coordenada aproximada dentro del Fracc. San Manuel; no confirma apertura."
     },
     {
       "id": "ref-06",
       "nombre": "Centro Cultural Universitario UNACAR",
       "direccion": "Av. Aviación s/n, C. 28, Centro, 24100 Ciudad del Carmen",
-      "lat": 18.6524,
-      "lon": -91.8028,
+      "lat": 18.6388,
+      "lon": -91.8346,
       "capacidad": 220,
       "tipo": "Centro cultural universitario",
       "colonia": "centro",
       "accesible": true,
       "estado_operativo": "referencia_publica",
-      "fuente": "Google Maps; UNACAR; dirección oficial en Centro Cultural Universitario",
-      "notas": "Sede real alternativa. No se presenta como refugio oficial habilitado por el municipio."
+      "fuente": "OpenStreetMap/Nominatim: Centro Cultural Universitario, Calle 28, Centro",
+      "notas": "Sede real con coordenada de OpenStreetMap. No se presenta como refugio oficial habilitado por el municipio."
     }
   ]
 }

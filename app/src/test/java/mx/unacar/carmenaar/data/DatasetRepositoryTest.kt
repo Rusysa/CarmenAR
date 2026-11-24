@@ -73,7 +73,15 @@ class DatasetRepositoryTest {
         val dataset = DatasetRepository.parse(asset.readText(Charsets.UTF_8))
         assertTrue(dataset.escenarios.size >= 5)
         assertEquals(4, dataset.colonias.size)
-        assertTrue(dataset.refugios.size >= 8)
+        assertTrue(dataset.refugios.size >= 6)
         assertTrue(dataset.meta.advertencia.contains("PROTOTIPO", ignoreCase = true))
+        dataset.refugios.forEach { refugio ->
+            assertTrue(
+                "Coordenada fuera del area urbana de Carmen: ${refugio.nombre}",
+                refugio.lat in 18.55..18.72 && refugio.lon in -91.89..-91.72,
+            )
+            assertEquals("referencia_publica", refugio.estadoOperativo)
+            assertTrue("Falta la fuente de ${refugio.nombre}", refugio.fuente.isNotBlank())
+        }
     }
 }

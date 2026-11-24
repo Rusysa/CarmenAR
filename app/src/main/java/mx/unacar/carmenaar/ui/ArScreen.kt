@@ -44,6 +44,9 @@ import com.google.ar.core.Anchor
 import com.google.ar.core.Config
 import com.google.ar.core.Plane
 import com.google.ar.core.TrackingState
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
 import io.github.sceneview.ar.ARSceneView
 import io.github.sceneview.ar.arcore.createAnchorOrNull
 import io.github.sceneview.ar.arcore.getUpdatedPlanes
@@ -65,8 +68,22 @@ import mx.unacar.carmenaar.ui.theme.CarmenPrimary
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
 import mx.unacar.carmenaar.ui.theme.riesgoColor
 
-private const val ANCHO_AGUA = 9f
+/** Lado del volumen de agua, en metros. Pequeno para poder verlo completo desde el telefono. */
+private const val ANCHO_AGUA = 2.8f
+
+/** Separacion minima respecto al punto tocado, para no quedar dentro del volumen. */
+private const val SEPARACION_MINIMA = 1.1f
+
+/** Distancia minima entre la camara y el borde mas cercano del agua. */
+private const val DISTANCIA_MINIMA_BORDE = 1.3f
+
+/** Altura maxima representable del tirante. */
 private const val TIRANTE_MAX = 2.5f
+
+/** Separacion entre marcas de la regla vertical. */
+private const val PASO_REGLA = 0.25f
+
+private val POSICION_CERO = Position(x = 0f, y = 0f, z = 0f)
 
 /**
  * Vista de realidad aumentada.
@@ -104,6 +121,12 @@ fun ArScreen(
     val bordeMaterial = remember(materialLoader) {
         materialLoader.createUnlitColorInstance(Color(0xFF8FE8FF))
     }
+    val huellaMaterial = remember(materialLoader) {
+        materialLoader.createUnlitColorInstance(Color(0xFF4FC3F7).copy(alpha = 0.55f))
+    }
+    val marcaMaterial = remember(materialLoader) {
+        materialLoader.createUnlitColorInstance(Color(0xFF4FC3F7))
+    }
     val flechaMaterial = remember(materialLoader) {
         materialLoader.createUnlitColorInstance(Color(0xFF7EE787))
     }
@@ -112,6 +135,7 @@ fun ArScreen(
     var headingAlAnclar by remember { mutableFloatStateOf(heading ?: 0f) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var tiranteManual by remember { mutableStateOf<Float?>(null) }
+    var desplazamiento by remember { mutableStateOf(POSICION_CERO) }
 
     val view: View = LocalView.current
     DisposableEffect(view) {
@@ -167,95 +191,177 @@ fun ArScreen(
                     if (nuevo != null) {
                         anchor = nuevo
                         headingAlAnclar = heading ?: 0f
+                        // Empuja el volumen en la misma direccion en la que apunta la
+                        // camara, para que el telefono no quede dentro del agua.
+                        desplazamiento = desplazamientoDesdeCamara(nuevo, cameraNode.worldPosition)
                     }
                 }
             },
         ) {
             anchor?.let { ancla ->
                 AnchorNode(anchor = ancla) {
-                    // Volumen de agua: caja translucida apoyada en el piso.
-                    CubeNode(
-                        size = Size(ANCHO_AGUA, altura, ANCHO_AGUA),
-                        position = Position(0f, altura / 2f, 0f),
-                        materialInstance = aguaMaterial,
-                    )
+                    // El grupo se separa del punto tocado para que el telefono no quede
+                    // dentro del volumen y se aprecie la altura completa contra el piso.
+                    Node(position = desplazamiento) {
+                        val mitad = ANCHO_AGUA / 2f
 
-                    // Superficie con un tono mas claro para leer el nivel.
-                    PlaneNode(
-                        size = Size(ANCHO_AGUA, ANCHO_AGUA),
-                        position = Position(0f, altura + 0.004f, 0f),
-                        materialInstance = superficieMaterial,
-                    )
+                        // Direccion horizontal desde el centro del agua hacia la camara.
+                        val distanciaDesplazamiento = hypot(desplazamiento.x, desplazamiento.z)
+                        val haciaCamaraX: Float
+                        val haciaCamaraZ: Float
+                        if (distanciaDesplazamiento > 0.01f) {
+                            haciaCamaraX = -desplazamiento.x / distanciaDesplazamiento
+                            haciaCamaraZ = -desplazamiento.z / distanciaDesplazamiento
+                        } else {
+                            haciaCamaraX = 0f
+                            haciaCamaraZ = 1f
+                        }
 
-                    // Borde superior del volumen (cota de agua).
-                    val mitad = ANCHO_AGUA / 2f
-                    TubeNode(
-                        points = listOf(
-                            Position(-mitad, altura, -mitad),
-                            Position(mitad, altura, -mitad),
-                            Position(mitad, altura, mitad),
-                            Position(-mitad, altura, mitad),
-                        ),
-                        radius = 0.025f,
-                        closed = true,
-                        materialInstance = bordeMaterial,
-                    )
+                        // Punto del perimetro mas cercano a la camara: ahi va la regla.
+                        val escalaBorde = mitad / max(abs(haciaCamaraX), abs(haciaCamaraZ))
+                        val bordeX = haciaCamaraX * escalaBorde
+                        val bordeZ = haciaCamaraZ * escalaBorde
+                        val tangenteX = -haciaCamaraZ
+                        val tangenteZ = haciaCamaraX
 
-                    // Postes de cota en las esquinas.
-                    listOf(
-                        -mitad to -mitad,
-                        mitad to -mitad,
-                        mitad to mitad,
-                        -mitad to mitad,
-                    ).forEach { (x, z) ->
+                        // Volumen de agua: caja translucida apoyada en el piso.
                         CubeNode(
-                            size = Size(0.05f, altura, 0.05f),
-                            position = Position(x, altura / 2f, z),
+                            size = Size(ANCHO_AGUA, altura, ANCHO_AGUA),
+                            position = Position(0f, altura / 2f, 0f),
+                            materialInstance = aguaMaterial,
+                        )
+
+                        // Superficie con un tono mas claro para leer el nivel.
+                        PlaneNode(
+                            size = Size(ANCHO_AGUA, ANCHO_AGUA),
+                            position = Position(0f, altura + 0.004f, 0f),
+                            materialInstance = superficieMaterial,
+                        )
+
+                        // Huella en el piso: da la referencia de "nivel cero" del agua.
+                        TubeNode(
+                            points = listOf(
+                                Position(-mitad, 0.01f, -mitad),
+                                Position(mitad, 0.01f, -mitad),
+                                Position(mitad, 0.01f, mitad),
+                                Position(-mitad, 0.01f, mitad),
+                            ),
+                            radius = 0.012f,
+                            closed = true,
+                            materialInstance = huellaMaterial,
+                        )
+
+                        // Borde superior del volumen (cota de agua).
+                        TubeNode(
+                            points = listOf(
+                                Position(-mitad, altura, -mitad),
+                                Position(mitad, altura, -mitad),
+                                Position(mitad, altura, mitad),
+                                Position(-mitad, altura, mitad),
+                            ),
+                            radius = 0.018f,
+                            closed = true,
                             materialInstance = bordeMaterial,
                         )
-                    }
 
-                    // Etiqueta flotante del tirante.
-                    TextNode(
-                        text = "TIRANTE ${formatTirante(tirante.toDouble())} m · " +
-                            riesgo.escenario.nombre.uppercase(),
-                        widthMeters = 2.4f,
-                        heightMeters = 0.5f,
-                        position = Position(0f, altura + 0.42f, 0f),
-                        cameraPositionProvider = { cameraNode.worldPosition },
-                    )
+                        // Regla vertical graduada cada 25 cm.
+                        TubeNode(
+                            points = listOf(
+                                Position(bordeX, 0.01f, bordeZ),
+                                Position(bordeX, altura + 0.30f, bordeZ),
+                            ),
+                            radius = 0.009f,
+                            materialInstance = bordeMaterial,
+                        )
 
-                    // Chevrones procedurales hacia el refugio.
-                    if (cercano != null) {
-                        val relativo = GeoUtils.relativeBearing(
-                            cercano.rumboGrados,
-                            headingAlAnclar.toDouble(),
-                        ).toFloat()
-
-                        // Rotacion Y positiva gira hacia la izquierda; se invierte el signo.
-                        Node(rotation = Rotation(y = -relativo)) {
-                            val chevron = listOf(
-                                Position(-0.38f, 0.03f, 0.28f),
-                                Position(0f, 0.03f, -0.28f),
-                                Position(0.38f, 0.03f, 0.28f),
+                        var paso = 1
+                        while (paso * PASO_REGLA < altura - 0.001f) {
+                            val nivel = paso * PASO_REGLA
+                            // Cada 50 cm la marca es mas larga, para leer la escala.
+                            val mediaMarca = if (paso % 2 == 0) 0.13f else 0.075f
+                            TubeNode(
+                                points = listOf(
+                                    Position(
+                                        bordeX - tangenteX * mediaMarca,
+                                        nivel,
+                                        bordeZ - tangenteZ * mediaMarca,
+                                    ),
+                                    Position(
+                                        bordeX + tangenteX * mediaMarca,
+                                        nivel,
+                                        bordeZ + tangenteZ * mediaMarca,
+                                    ),
+                                ),
+                                radius = 0.007f,
+                                materialInstance = marcaMaterial,
                             )
-                            listOf(-1.3f, -2.5f, -3.7f).forEach { z ->
-                                TubeNode(
-                                    points = chevron.map { punto ->
-                                        Position(punto.x, punto.y, punto.z + z)
-                                    },
-                                    radius = 0.055f,
-                                    materialInstance = flechaMaterial,
+                            paso++
+                        }
+
+                        // Marca destacada justo en la altura del agua.
+                        TubeNode(
+                            points = listOf(
+                                Position(
+                                    bordeX - tangenteX * 0.18f,
+                                    altura,
+                                    bordeZ - tangenteZ * 0.18f,
+                                ),
+                                Position(
+                                    bordeX + tangenteX * 0.18f,
+                                    altura,
+                                    bordeZ + tangenteZ * 0.18f,
+                                ),
+                            ),
+                            radius = 0.012f,
+                            materialInstance = bordeMaterial,
+                        )
+
+                        // Etiqueta del tirante con tamano de letrero real (no gigante).
+                        TextNode(
+                            text = "TIRANTE ${formatTirante(tirante.toDouble())} m",
+                            fontSize = 110f,
+                            widthMeters = 0.95f,
+                            heightMeters = 0.22f,
+                            position = Position(bordeX, altura + 0.36f, bordeZ),
+                            cameraPositionProvider = { cameraNode.worldPosition },
+                        )
+
+                        // Chevrones procedurales hacia el refugio, fuera de la huella.
+                        if (cercano != null) {
+                            val relativo = GeoUtils.relativeBearing(
+                                cercano.rumboGrados,
+                                headingAlAnclar.toDouble(),
+                            ).toFloat()
+
+                            val inicio = -(mitad + 0.55f)
+                            val refugioZ = inicio - 0.55f
+
+                            // Rotacion Y positiva gira hacia la izquierda; se invierte el signo.
+                            Node(rotation = Rotation(y = -relativo)) {
+                                val chevron = listOf(
+                                    Position(-0.30f, 0.03f, 0.22f),
+                                    Position(0f, 0.03f, -0.22f),
+                                    Position(0.30f, 0.03f, 0.22f),
+                                )
+                                listOf(0f, -0.55f, -1.10f).forEach { avance ->
+                                    TubeNode(
+                                        points = chevron.map { punto ->
+                                            Position(punto.x, punto.y, punto.z + inicio + avance)
+                                        },
+                                        radius = 0.032f,
+                                        materialInstance = flechaMaterial,
+                                    )
+                                }
+
+                                TextNode(
+                                    text = "REFUGIO · ${cercano.refugio.nombre.take(22)}",
+                                    fontSize = 96f,
+                                    widthMeters = 1.05f,
+                                    heightMeters = 0.20f,
+                                    position = Position(0f, 0.30f, refugioZ),
+                                    cameraPositionProvider = { cameraNode.worldPosition },
                                 )
                             }
-
-                            TextNode(
-                                text = "REFUGIO · ${cercano.refugio.nombre.take(20)}",
-                                widthMeters = 2.0f,
-                                heightMeters = 0.38f,
-                                position = Position(0f, 0.45f, -2.4f),
-                                cameraPositionProvider = { cameraNode.worldPosition },
-                            )
                         }
                     }
                 }
@@ -328,44 +434,6 @@ fun ArScreen(
 
             Spacer(Modifier.weight(1f))
 
-            // Flecha visible en pantalla mientras se busca el plano AR.
-            // Evita que el usuario quede sin indicaciones solo por esperar un plano.
-            if (anchor == null && cercano != null) {
-                CarmenCard(
-                    color = Color.Black.copy(alpha = 0.72f),
-                    borderColor = CarmenAccent.copy(alpha = 0.45f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BearingDial(
-                            relativeBearing = relativoAlRefugio,
-                            modifier = Modifier.size(72.dp),
-                            color = CarmenAccent,
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            SectionLabel("Direccion al refugio")
-                            Text(
-                                text = cercano.refugio.nombre,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${GeoUtils.formatDistance(cercano.distanciaM)} · " +
-                                    instruccionDeGiro(cercano.rumboGrados, heading),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = CarmenAccent,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-
             if (anchor == null) {
                 CarmenCard(
                     color = Color.Black.copy(alpha = 0.7f),
@@ -380,10 +448,19 @@ fun ArScreen(
                         Text(
                             text = "Mueve lentamente el telefono frente a ti, a unos 2 metros, " +
                                 "hasta que ARCore detecte una superficie horizontal. " +
-                                "El volumen de agua se colocara donde apuntes.",
+                                "El volumen de agua y la regla se colocaran un metro adelante.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.75f),
                         )
+                        if (cercano != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Mientras tanto, sigue la brujula inferior hacia " +
+                                    "${cercano.refugio.nombre}.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CarmenAccent,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -405,6 +482,26 @@ fun ArScreen(
             )
         }
     }
+}
+
+/**
+ * Calcula cuanto hay que alejar el volumen del punto tocado, en la direccion
+ * camara -> ancla. Si no hay informacion suficiente devuelve el origen.
+ */
+private fun desplazamientoDesdeCamara(ancla: Anchor, camara: Position): Position {
+    val pose = ancla.pose
+    val dx = pose.tx() - camara.x
+    val dz = pose.tz() - camara.z
+    val distancia = hypot(dx, dz)
+    if (distancia < 0.2f) return POSICION_CERO
+    // Si el usuario toco el piso muy cerca, se aleja mas para que el borde
+    // del agua quede a una distancia legible.
+    val separacion = max(
+        SEPARACION_MINIMA,
+        DISTANCIA_MINIMA_BORDE + ANCHO_AGUA / 2f - distancia,
+    )
+    val factor = separacion / distancia
+    return Position(x = dx * factor, y = 0f, z = dz * factor)
 }
 
 @Composable
@@ -520,7 +617,8 @@ private fun BottomArPanel(
                         .background(Color(0xFF4FC3F7).copy(alpha = 0.7f), RoundedCornerShape(3.dp)),
                 )
                 Text(
-                    text = "El volumen azul representa la altura estimada del agua sobre el piso.",
+                    text = "El volumen azul se apoya en el piso; la regla marca cada 25 cm " +
+                        "y el letrero indica el tirante estimado.",
                     style = MaterialTheme.typography.labelSmall,
                     color = CarmenTextDim,
                 )
