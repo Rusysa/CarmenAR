@@ -25,6 +25,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -45,9 +46,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import mx.unacar.carmenaar.ui.instruccionDeGiro
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import com.google.ar.core.Anchor
 import com.google.ar.core.Config
 import com.google.ar.core.Plane
@@ -60,6 +58,7 @@ import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberMaterialLoader
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import mx.unacar.carmenaar.domain.ArAlignment
 import mx.unacar.carmenaar.domain.ArHeadingCalibration
@@ -71,7 +70,7 @@ private val HudBackground = Color(0xFF101820)
 private val ArrowColor = Color(0xFF7EE787)
 private val ReferenceColor = Color(0xFF8FE8FF)
 
-/** Orientación al refugio y cotas relativas al suelo, sin representar niveles de agua. */
+/** Orientación al refugio y cotas relativas al suelo en Realidad Aumentada. */
 @Composable
 fun ArScreen(
     cercano: RefugioCercano?,
@@ -93,6 +92,7 @@ fun ArScreen(
     var norteAr by remember { mutableStateOf<Float?>(null) }
     var calibrarSolicitado by remember { mutableStateOf(true) }
     var colocarSolicitado by remember { mutableStateOf(false) }
+    var autoColocado by remember { mutableStateOf(false) }
     var sueloEnMira by remember { mutableStateOf(false) }
     var tracking by remember { mutableStateOf(TrackingState.PAUSED) }
     var trackingAncla by remember { mutableStateOf(TrackingState.PAUSED) }
@@ -101,13 +101,15 @@ fun ArScreen(
     var puedeCalibrar by remember { mutableStateOf(false) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
 
+    // Control de menú compactado dentro de la vista de cámara
+    var panelCompacto by remember { mutableStateOf(true) }
+
     val view = LocalView.current
     DisposableEffect(view) {
         val keepScreenOn = view.keepScreenOn
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = keepScreenOn }
     }
-
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val panelMaxHeight = maxHeight * 0.48f
@@ -119,7 +121,6 @@ fun ArScreen(
             planeRenderer = anchor == null,
             planeFindingMode = Config.PlaneFindingMode.HORIZONTAL,
             onSessionCreated = {
-                // Una sesión nueva tiene otros ejes locales: no reutilizar norte ni ancla.
                 anchor = null
                 norteAr = null
                 tracking = TrackingState.PAUSED
@@ -127,6 +128,7 @@ fun ArScreen(
                 falloTracking = null
                 puedeCalibrar = false
                 sueloEnMira = false
+                autoColocado = false
                 calibracion.reset()
                 calibrarSolicitado = true
                 colocarSolicitado = false
@@ -166,10 +168,10 @@ fun ArScreen(
                         }
                     } else null
                     sueloEnMira = hit != null
-                    if (colocarSolicitado) {
+                    if (colocarSolicitado || (!autoColocado && hit != null)) {
                         colocarSolicitado = false
+                        autoColocado = true
                         runCatching {
-                            // Solo traslación: el yaw arbitrario del plano no define el norte.
                             hit?.hitPose?.let { session.createAnchor(Pose.makeTranslation(it.translation)) }
                         }.onSuccess { anchor = it }
                             .onFailure { errorSesion = "No se pudo fijar el suelo: ${it.message}" }
@@ -183,7 +185,6 @@ fun ArScreen(
             anchor?.let { ancla ->
                 key(ancla) {
                     AnchorNode(anchor = ancla) {
-                        // Mantener el nodo montado mientras ARCore recupera el seguimiento.
                         if (tracking == TrackingState.TRACKING && trackingAncla == TrackingState.TRACKING &&
                             errorSesion == null
                         ) {
@@ -247,88 +248,130 @@ fun ArScreen(
             )
         }
 
+        // Panel inferior compactable dentro de la propia vista de cámara
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter)
                 .navigationBarsPadding().padding(12.dp).fillMaxWidth()
-                .heightIn(max = panelMaxHeight),
+                .then(if (!panelCompacto) Modifier.heightIn(max = panelMaxHeight) else Modifier),
             shape = RoundedCornerShape(12.dp),
             color = HudBackground,
             contentColor = Color.White,
         ) {
-            // Sin límite de líneas ni elipsis: el panel se desplaza también con fuente grande.
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = if (origenEsReal) "Orientación al refugio" else "Demostración · ubicación simulada",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { heading() },
-                )
-                if (cercano != null) {
-                    Text(cercano.refugio.nombre, style = MaterialTheme.typography.titleMedium)
-                    Text("Distancia en línea recta: ${GeoUtils.formatDistance(cercano.distanciaM)}", color = ArrowColor)
-                    Text(
-                        "Rumbo al refugio: ${GeoUtils.compassName(cercano.rumboGrados)} " +
-                            "(${cercano.rumboGrados.roundToInt() % 360}°)",
-                    )
-                    Text(instruccionDeGiro(cercano.rumboGrados, heading))
-                    Text("La flecha indica dirección, no una ruta transitable. Sigue las indicaciones de Protección Civil.",
-                        style = MaterialTheme.typography.bodySmall)
-                } else {
-                    Text("Sin refugio disponible. Activa la ubicación para calcular distancia y rumbo.")
-                }
-                Text(
-                    text = when {
-                        errorSesion != null -> errorSesion!!
-                        tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
-                        anchor != null && trackingAncla == TrackingState.STOPPED -> "Se perdió el ancla. Pulsa Reubicar suelo."
-                        anchor != null && trackingAncla != TrackingState.TRACKING -> "Recuperando el seguimiento del suelo. Muévete despacio con buena luz."
-                        anchor != null -> "Suelo fijado."
-                        sueloEnMira -> "Suelo detectado. Comprueba que sea el piso y pulsa Fijar suelo."
-                        else -> "Apunta la mira al piso, no a una mesa. Muévete lentamente con buena luz hasta detectar el suelo."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Button(
-                    onClick = {
-                        if (anchor == null) colocarSolicitado = true else {
-                            anchor = null
-                            sueloEnMira = false
-                            colocarSolicitado = false
+            if (panelCompacto) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = cercano?.refugio?.nombre ?: "Sin refugio cercano",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (cercano != null) {
+                            Text(
+                                text = "${GeoUtils.formatDistance(cercano.distanciaM)} · ${instruccionDeGiro(cercano.rumboGrados, heading)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ArrowColor,
+                            )
                         }
-                    },
-                    enabled = errorSesion == null && (anchor != null || sueloEnMira),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (anchor == null) "Fijar suelo" else "Reubicar suelo") }
-                Text(
-                    text = when {
-                        heading == null -> "Brújula no disponible: no se puede calibrar el rumbo AR."
-                        norteAr == null || calibrarSolicitado -> "Para calibrar, mira al horizonte y mantén el teléfono quieto al menos 1,2 s. Evita metales."
-                        else -> "Rumbo AR calibrado. Recalibra si la dirección parece desviada."
-                    },
-                )
-                Button(
-                    onClick = {
-                        norteAr = null
-                        calibracion.reset()
-                        calibrarSolicitado = true
-                    },
-                    enabled = errorSesion == null && puedeCalibrar,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Recalibrar rumbo") }
-                Text(
-                    "Cotas de referencia (líneas celestes): 0, 0,5 y 1 m respecto al suelo elegido, " +
-                        "de abajo hacia arriba. No representan agua ni una predicción de inundación.",
-                    color = ReferenceColor,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    "Cada flecha mide 25 cm; la regla mide 1 m. La geometría no crece con la distancia al refugio. " +
-                        "Desliza este panel para consultar todo el contenido.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.padding(bottom = 4.dp))
+                    }
+                    TextButton(
+                        onClick = { panelCompacto = false },
+                        colors = ButtonDefaults.textButtonColors(contentColor = ReferenceColor),
+                    ) {
+                        Text("Opciones ▲")
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (origenEsReal) "Orientación al refugio" else "Demostración · ubicación simulada",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        TextButton(
+                            onClick = { panelCompacto = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = ReferenceColor),
+                        ) {
+                            Text("Compactar ▼")
+                        }
+                    }
+                    if (cercano != null) {
+                        Text(cercano.refugio.nombre, style = MaterialTheme.typography.titleMedium)
+                        Text("Distancia en línea recta: ${GeoUtils.formatDistance(cercano.distanciaM)}", color = ArrowColor)
+                        Text(
+                            "Rumbo al refugio: ${GeoUtils.compassName(cercano.rumboGrados)} " +
+                                "(${cercano.rumboGrados.roundToInt() % 360}°)",
+                        )
+                        Text(instruccionDeGiro(cercano.rumboGrados, heading))
+                        Text("La flecha indica dirección, no una ruta transitable. Sigue las indicaciones de Protección Civil.",
+                            style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("Sin refugio disponible. Activa la ubicación para calcular distancia y rumbo.")
+                    }
+                    Text(
+                        text = when {
+                            errorSesion != null -> errorSesion!!
+                            tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
+                            anchor != null && trackingAncla == TrackingState.STOPPED -> "Se perdió el ancla. Pulsa Reubicar suelo."
+                            anchor != null && trackingAncla != TrackingState.TRACKING -> "Recuperando el seguimiento del suelo. Muévete despacio con buena luz."
+                            anchor != null -> "Suelo fijado."
+                            sueloEnMira -> "Suelo detectado. Comprueba que sea el piso y pulsa Fijar suelo."
+                            else -> "Apunta la mira al piso, no a una mesa. Muévete lentamente con buena luz hasta detectar el suelo."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(
+                        onClick = {
+                            if (anchor == null) colocarSolicitado = true else {
+                                anchor = null
+                                sueloEnMira = false
+                                colocarSolicitado = false
+                            }
+                        },
+                        enabled = errorSesion == null && (anchor != null || sueloEnMira),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (anchor == null) "Fijar suelo" else "Reubicar suelo") }
+                    Text(
+                        text = when {
+                            heading == null -> "Brújula no disponible: no se puede calibrar el rumbo AR."
+                            norteAr == null || calibrarSolicitado -> "Para calibrar, mira al horizonte y mantén el teléfono quieto al menos 1,2 s. Evita metales."
+                            else -> "Rumbo AR calibrado. Recalibra si la dirección parece desviada."
+                        },
+                    )
+                    Button(
+                        onClick = {
+                            norteAr = null
+                            calibracion.reset()
+                            calibrarSolicitado = true
+                        },
+                        enabled = errorSesion == null && puedeCalibrar,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Recalibrar rumbo") }
+                    Text(
+                        "Cotas de referencia (líneas celestes): 0, 0,5 y 1 m respecto al suelo elegido, " +
+                            "de abajo hacia arriba. No representan agua ni una predicción de inundación.",
+                        color = ReferenceColor,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "Cada flecha mide 25 cm; la regla mide 1 m. La geometría no crece con la distancia al refugio. " +
+                            "Desliza este panel para consultar todo el contenido.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.padding(bottom = 4.dp))
+                }
             }
         }
     }
