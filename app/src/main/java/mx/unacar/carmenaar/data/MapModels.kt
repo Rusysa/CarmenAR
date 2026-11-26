@@ -10,6 +10,9 @@ data class Coordenada(
 data class LineaMapa(
     val tipo: String,
     val puntos: List<Coordenada>,
+    val nodos: List<Long> = emptyList(),
+    val nombre: String = "",
+    val sentidoPeatonal: Int = 0, // 0: ambos; 1: orden OSM; -1: inverso; 2: no transitable
 )
 
 data class MapaMeta(
@@ -24,7 +27,10 @@ data class MapaMeta(
     val maxLat: Double,
     val maxLon: Double,
     val nota: String,
-)
+) {
+    fun contiene(lat: Double, lon: Double): Boolean =
+        lat in minLat..maxLat && lon in minLon..maxLon
+}
 
 /**
  * Extracto vectorial offline de Ciudad del Carmen.
@@ -37,6 +43,7 @@ data class MapaCarmen(
     val calles: List<LineaMapa>,
     val costa: List<List<Coordenada>>,
     val agua: List<List<Coordenada>>,
+    val barrerasPeatonales: Set<Long> = emptySet(),
 ) {
     val totalPuntos: Int
         get() = calles.sumOf { it.puntos.size } +

@@ -6,9 +6,13 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
-    <!-- Los datos se consultan en linea primero; la descarga permite usarlos sin conexion. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- El mapa, rutas y refugios se procesan localmente. Quitar permisos de red transitivos. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
+    <queries>
+        <package android:name="com.google.ar.core" />
+    </queries>
 
     <uses-feature
         android:name="android.hardware.camera.ar"

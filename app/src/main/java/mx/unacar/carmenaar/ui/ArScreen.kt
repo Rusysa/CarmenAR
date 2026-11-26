@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import io.github.sceneview.ar.ARSceneView
 import io.github.sceneview.ar.rememberARCameraNode
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
+import io.github.sceneview.math.Size
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberMaterialLoader
 import kotlin.math.abs
@@ -68,25 +70,38 @@ import mx.unacar.carmenaar.domain.RefugioCercano
 
 private val HudBackground = Color(0xFF101820)
 private val ArrowColor = Color(0xFF7EE787)
-private val ReferenceColor = Color(0xFF8FE8FF)
 
-/** Orientación al refugio y cotas relativas al suelo en Realidad Aumentada. */
+/** Orientación por calles al refugio en Realidad Aumentada. */
 @Composable
-fun ArScreen(
+internal fun ArScreen(
     cercano: RefugioCercano?,
+    guia: GuiaPeatonal,
     heading: Float?,
-    origenEsReal: Boolean,
+    onActualizarUbicacion: () -> Unit,
+    onSolicitarUbicacion: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     val engine = rememberEngine()
     val materialLoader = rememberMaterialLoader(engine)
     val cameraNode = rememberARCameraNode(engine)
-    val referenceMaterial = remember(materialLoader) {
-        materialLoader.createUnlitColorInstance(ReferenceColor)
-    }
     val arrowMaterial = remember(materialLoader) {
         materialLoader.createUnlitColorInstance(ArrowColor)
     }
+    val shaftMaterial = remember(materialLoader) {
+        materialLoader.createUnlitColorInstance(Color(0xFF25984F))
+    }
+    var posicionFlecha by remember { mutableStateOf<Position?>(null) }
+    var giroFlecha by remember { mutableStateOf<Float?>(null) }
+    // Posición en el campo visual, no en el plano del suelo. -Z apunta hacia la imagen.
+    val centroVisual = remember { floatArrayOf(0f, -0.24f, -1.65f) }
+    val centroMundo = remember { FloatArray(3) }
+    val rutaEnVivo = guia.ruta.takeIf { guia.enVivo }
+    val rumboRuta = rutaEnVivo?.rumbo
+    val rumboRutaActual by rememberUpdatedState(rumboRuta)
+    val headingActual by rememberUpdatedState(heading)
+    val pasoActual = if (guia.ruta != null && !guia.enVivo) {
+        guia.avisoUbicacion ?: "Usa el GPS para seguir la ruta en vivo."
+    } else guia.indicacionActual()
     var anchor by remember { mutableStateOf<Anchor?>(null) }
     val calibracion = remember { ArHeadingCalibration() }
     var norteAr by remember { mutableStateOf<Float?>(null) }
@@ -98,6 +113,7 @@ fun ArScreen(
     var trackingAncla by remember { mutableStateOf(TrackingState.PAUSED) }
     var falloTracking by remember { mutableStateOf<TrackingFailureReason?>(null) }
     var errorSesion by remember { mutableStateOf<String?>(null) }
+    var errorSuelo by remember { mutableStateOf<String?>(null) }
     var puedeCalibrar by remember { mutableStateOf(false) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -116,6 +132,9 @@ fun ArScreen(
         ARSceneView(
             modifier = Modifier.fillMaxSize().onSizeChanged { viewSize = it },
             engine = engine,
+            // CarmenApp concede cámara. ARSceneView no busca ni instala servicios en red.
+            permissionHandler = null,
+            arCoreAvailabilityOverlay = null,
             materialLoader = materialLoader,
             cameraNode = cameraNode,
             planeRenderer = anchor == null,
@@ -123,6 +142,8 @@ fun ArScreen(
             onSessionCreated = {
                 anchor = null
                 norteAr = null
+                posicionFlecha = null
+                giroFlecha = null
                 tracking = TrackingState.PAUSED
                 trackingAncla = TrackingState.PAUSED
                 falloTracking = null
@@ -133,19 +154,21 @@ fun ArScreen(
                 calibrarSolicitado = true
                 colocarSolicitado = false
                 errorSesion = null
+                errorSuelo = null
             },
             onSessionResumed = { errorSesion = null },
             onSessionFailed = { error ->
                 colocarSolicitado = false
                 errorSesion = "No se pudo iniciar la cámara AR: ${error.message ?: error.javaClass.simpleName}. " +
-                    "Comprueba el permiso de cámara y actualiza Servicios de Google Play para RA."
+                    "Se requiere un equipo compatible con Servicios de Google Play para RA ya preparados. " +
+                    "El mapa y la brújula siguen disponibles sin conexión."
             },
             onTrackingFailureChanged = { falloTracking = it },
             onSessionUpdated = { session, frame ->
                 tracking = frame.camera.trackingState
                 trackingAncla = anchor?.trackingState ?: TrackingState.PAUSED
                 val ejeZ = frame.camera.pose.zAxis
-                val rumbo = heading?.takeIf { it.isFinite() }
+                val rumbo = headingActual?.takeIf { it.isFinite() }
                 puedeCalibrar = tracking == TrackingState.TRACKING && rumbo != null &&
                     ArAlignment.canCalibrate(ejeZ[0], ejeZ[2])
                 if (calibrarSolicitado) {
@@ -173,48 +196,55 @@ fun ArScreen(
                         autoColocado = true
                         runCatching {
                             hit?.hitPose?.let { session.createAnchor(Pose.makeTranslation(it.translation)) }
-                        }.onSuccess { anchor = it }
-                            .onFailure { errorSesion = "No se pudo fijar el suelo: ${it.message}" }
+                        }.onSuccess { anchor = it; errorSuelo = null }
+                            .onFailure { errorSuelo = "No se pudo fijar el suelo. Vuelve a usar «Fijar suelo»." }
                     }
                 } else {
                     sueloEnMira = false
                     colocarSolicitado = false
                 }
+                val norte = norteAr
+                val rumboPeatonal = rumboRutaActual
+                if (tracking == TrackingState.TRACKING && norte != null && !calibrarSolicitado &&
+                    rumboPeatonal != null
+                ) {
+                    frame.camera.displayOrientedPose.transformPoint(centroVisual, 0, centroMundo, 0)
+                    posicionFlecha = Position(centroMundo[0], centroMundo[1], centroMundo[2])
+                    val objetivo = ArAlignment.targetRotation(norte, rumboPeatonal)
+                    val giro = giroFlecha
+                    if (giro == null) giroFlecha = objetivo
+                    else {
+                        val delta = GeoUtils.relativeBearing(objetivo.toDouble(), giro.toDouble()).toFloat()
+                        if (abs(delta) > 0.4f) giroFlecha = giro + delta * 0.22f
+                    }
+                } else {
+                    posicionFlecha = null
+                    giroFlecha = null
+                }
             },
         ) {
-            anchor?.let { ancla ->
-                key(ancla) {
-                    AnchorNode(anchor = ancla) {
-                        if (tracking == TrackingState.TRACKING && trackingAncla == TrackingState.TRACKING &&
-                            errorSesion == null
-                        ) {
-                            TubeNode(
-                                points = ArSignLayout.referenceStem.map { it.toPosition() },
-                                radius = ArSignLayout.REFERENCE_RADIUS_METERS,
-                                materialInstance = referenceMaterial,
-                            )
-                            ArSignLayout.referenceTicks.forEach { tick ->
-                                TubeNode(
-                                    points = tick.map { it.toPosition() },
-                                    radius = ArSignLayout.REFERENCE_RADIUS_METERS,
-                                    materialInstance = referenceMaterial,
-                                )
-                            }
-                            val norte = norteAr
-                            if (cercano != null && norte != null && !calibrarSolicitado) {
-                                Node(rotation = Rotation(y = ArAlignment.targetRotation(norte, cercano.rumboGrados))) {
-                                    ArSignLayout.arrowPaths.forEach { path ->
-                                        TubeNode(
-                                            points = path.map { it.toPosition() },
-                                            radius = ArSignLayout.ARROW_RADIUS_METERS,
-                                            materialInstance = arrowMaterial,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            val posicion = posicionFlecha
+            val giro = giroFlecha
+            // Mantener la malla en escena incluso durante un recálculo o pausa de tracking.
+            Node(
+                position = posicion ?: Position(0f, 0f, 0f),
+                rotation = Rotation(y = giro ?: 0f),
+                isVisible = posicion != null && giro != null && rumboRuta != null &&
+                    norteAr != null && !calibrarSolicitado && tracking == TrackingState.TRACKING && errorSesion == null,
+            ) {
+                CubeNode(
+                    size = Size(0.16f, 0.095f, 0.38f),
+                    position = Position(z = 0.09f),
+                    materialInstance = shaftMaterial,
+                )
+                ConeNode(
+                    radius = 0.16f,
+                    height = 0.30f,
+                    sideCount = 4,
+                    position = Position(z = -0.245f),
+                    rotation = Rotation(x = -90f),
+                    materialInstance = arrowMaterial,
+                )
             }
         }
 
@@ -236,9 +266,10 @@ fun ArScreen(
             colors = ButtonDefaults.buttonColors(containerColor = HudBackground, contentColor = Color.White),
         ) { Text("Volver") }
 
-        if (cercano != null && errorSesion == null) {
+        if (rumboRuta != null && heading != null && errorSesion == null) {
             FlechaRefugioOverlay(
-                cercano = cercano,
+                rumbo = rumboRuta,
+                paso = pasoActual,
                 heading = heading,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -270,12 +301,23 @@ fun ArScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (cercano != null) {
+                        Text(pasoActual, style = MaterialTheme.typography.bodyMedium, color = ArrowColor)
+                        if (errorSesion != null) {
+                            Text(errorSesion!!, style = MaterialTheme.typography.bodySmall)
+                        } else if (rumboRuta != null && tracking != TrackingState.TRACKING) {
+                            Text(trackingMensaje(falloTracking), style = MaterialTheme.typography.bodySmall)
+                        } else if (rumboRuta != null && (norteAr == null || calibrarSolicitado)) {
                             Text(
-                                text = "${GeoUtils.formatDistance(cercano.distanciaM)} · ${instruccionDeGiro(cercano.rumboGrados, heading)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = ArrowColor,
+                                if (heading == null) "Brújula no disponible."
+                                else "Mira al horizonte y mantén el teléfono quieto para activar la flecha 3D.",
+                                style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                        rutaEnVivo?.takeUnless { it.llegada }?.let {
+                            Text("${GeoUtils.formatDistance(it.metros)} por calles", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (guia.enVivo) guia.avisoUbicacion?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     TextButton(
@@ -296,7 +338,7 @@ fun ArScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (origenEsReal) "Orientación al refugio" else "Demostración · ubicación simulada",
+                            text = if (guia.enVivo) "Orientación al refugio" else "Guía en pausa",
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.semantics { heading() },
                         )
@@ -307,23 +349,21 @@ fun ArScreen(
                             Text("Compactar ▼")
                         }
                     }
-                    if (cercano != null) {
-                        Text(cercano.refugio.nombre, style = MaterialTheme.typography.titleMedium)
-                        Text("Distancia en línea recta: ${GeoUtils.formatDistance(cercano.distanciaM)}", color = ArrowColor)
-                        Text(
-                            "Rumbo al refugio: ${GeoUtils.compassName(cercano.rumboGrados)} " +
-                                "(${cercano.rumboGrados.roundToInt() % 360}°)",
-                        )
-                        Text(instruccionDeGiro(cercano.rumboGrados, heading))
-                        Text("La flecha indica dirección, no una ruta transitable. Sigue las indicaciones de Protección Civil.",
-                            style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        Text("Sin refugio disponible. Activa la ubicación para calcular distancia y rumbo.")
+                    cercano?.let { Text(it.refugio.nombre, style = MaterialTheme.typography.titleMedium) }
+                    Text(pasoActual, color = ArrowColor)
+                    if (!guia.enVivo) {
+                        TextButton(onClick = onSolicitarUbicacion ?: onActualizarUbicacion) {
+                            Text(if (onSolicitarUbicacion != null) "Permisos de ubicación" else "Actualizar GPS")
+                        }
                     }
+                    rumboRuta?.let { Text(instruccionDeGiro(it, heading)) }
+                    Text("La ruta no detecta inundaciones ni cierres. Sigue las indicaciones de Protección Civil.",
+                        style = MaterialTheme.typography.bodySmall)
                     Text(
                         text = when {
                             errorSesion != null -> errorSesion!!
                             tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
+                            errorSuelo != null -> errorSuelo!!
                             anchor != null && trackingAncla == TrackingState.STOPPED -> "Se perdió el ancla. Pulsa Reubicar suelo."
                             anchor != null && trackingAncla != TrackingState.TRACKING -> "Recuperando el seguimiento del suelo. Muévete despacio con buena luz."
                             anchor != null -> "Suelo fijado."
@@ -360,14 +400,8 @@ fun ArScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Recalibrar rumbo") }
                     Text(
-                        "Cotas de referencia (líneas celestes): 0, 0,5 y 1 m respecto al suelo elegido, " +
-                            "de abajo hacia arriba. No representan agua ni una predicción de inundación.",
-                        color = ReferenceColor,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        "Cada flecha mide 25 cm; la regla mide 1 m. La geometría no crece con la distancia al refugio. " +
-                            "Desliza este panel para consultar todo el contenido.",
+                        "La flecha 3D indica el rumbo del siguiente tramo peatonal del mapa. " +
+                            "La ruta no detecta inundaciones ni cierres.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.padding(bottom = 4.dp))
@@ -390,13 +424,14 @@ private fun trackingMensaje(motivo: TrackingFailureReason?): String = when (moti
 
 @Composable
 private fun FlechaRefugioOverlay(
-    cercano: RefugioCercano,
+    rumbo: Double,
+    paso: String,
     heading: Float?,
     modifier: Modifier = Modifier,
 ) {
-    val relativo = remember(cercano.rumboGrados, heading) {
+    val relativo = remember(rumbo, heading) {
         if (heading != null && heading.isFinite()) {
-            GeoUtils.relativeBearing(cercano.rumboGrados, heading.toDouble()).toFloat()
+            GeoUtils.relativeBearing(rumbo, heading.toDouble()).toFloat()
         } else 0f
     }
     val esDeFrente = abs(relativo) <= 15f
@@ -442,14 +477,14 @@ private fun FlechaRefugioOverlay(
 
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(
-                    text = "Refugio: ${cercano.refugio.nombre}",
+                    text = paso,
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${GeoUtils.formatDistance(cercano.distanciaM)} · ${instruccionDeGiro(cercano.rumboGrados, heading)}",
+                    text = instruccionDeGiro(rumbo, heading),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colorFlecha,
                 )

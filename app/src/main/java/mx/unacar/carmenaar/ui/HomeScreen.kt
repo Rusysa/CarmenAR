@@ -30,7 +30,7 @@ import mx.unacar.carmenaar.domain.RefugioCercano
 import mx.unacar.carmenaar.sensors.DeviceLocation
 import mx.unacar.carmenaar.ui.components.BearingDial
 import mx.unacar.carmenaar.ui.components.CarmenCard
-import mx.unacar.carmenaar.ui.components.ConexionBadge
+import mx.unacar.carmenaar.ui.components.GpsBadge
 import mx.unacar.carmenaar.ui.components.SectionLabel
 import mx.unacar.carmenaar.ui.theme.CarmenAccent
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
@@ -48,13 +48,12 @@ fun HomeScreen(
     origenLon: Double,
     onUsarGps: () -> Unit,
     onSolicitarUbicacion: () -> Unit,
+    onActualizarUbicacion: () -> Unit,
     onAbrirAr: () -> Unit,
     onAbrirMapa: () -> Unit,
     onAbrirRadar: () -> Unit,
     onAbrirRefugios: () -> Unit,
     onAbrirAcerca: () -> Unit,
-    enLinea: Boolean,
-    mapaOfflineListo: Boolean,
     modoTema: ModoTema,
     onModoTemaChange: (ModoTema) -> Unit,
 ) {
@@ -68,7 +67,7 @@ fun HomeScreen(
                 Text("CarmenAR", style = MaterialTheme.typography.headlineMedium)
                 Text("Orientación hacia refugios de Carmen", color = CarmenTextDim)
             }
-            ConexionBadge(enLinea)
+            GpsBadge(ubicacion)
         }
         CarmenCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -101,13 +100,20 @@ fun HomeScreen(
                     )
                 }
                 if (!origenManual && (!ubicacion.permissionGranted || !ubicacion.precisePermissionGranted)) {
-                    OutlinedButton(onClick = onSolicitarUbicacion) { Text("Usar GPS (permitir ubicación)") }
-                    TextButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            "package:${context.packageName}".toUri()))
-                    }) { Text("Permisos de la app") }
+                    OutlinedButton(onClick = onSolicitarUbicacion) {
+                        Text(if (ubicacion.permissionGranted) "Activar permiso preciso" else "Permitir ubicación")
+                    }
+                    if (!ubicacion.permissionGranted) {
+                        TextButton(onClick = {
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                "package:${context.packageName}".toUri()))
+                        }) { Text("Permisos de la app") }
+                    }
                 }
                 if (!origenManual) {
+                    if (ubicacion.permissionGranted && ubicacion.providersEnabled != false) {
+                        TextButton(onClick = onActualizarUbicacion) { Text("Actualizar GPS") }
+                    }
                     TextButton(onClick = {
                         context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                     }) { Text("Abrir ajustes GPS") }
@@ -132,6 +138,8 @@ fun HomeScreen(
                         )
                         Text(instruccionDeGiro(cercano.rumboGrados, heading), Modifier.padding(start = 12.dp))
                     }
+                } else if (fueraDeArea) {
+                    Text("El mapa y la guía cubren únicamente Ciudad del Carmen.")
                 } else {
                     Text("Activa el GPS o marca tu punto en el mapa para ver el refugio más cercano. No se sustituye tu posición por una colonia.")
                 }
@@ -142,7 +150,7 @@ fun HomeScreen(
         Button(onClick = onAbrirAr, modifier = Modifier.fillMaxWidth()) {
             Text("Orientación con cámara")
         }
-        Text("Flechas de evacuación y cotas relativas al suelo. Sin simulación ni volumen de agua.",
+        Text("Flechas de evacuación basadas en rutas peatonales. Sin simulación ni volumen de agua.",
             color = CarmenTextDim)
         OutlinedButton(onClick = onAbrirMapa, modifier = Modifier.fillMaxWidth()) { Text("Mapa y mi posición") }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -152,11 +160,7 @@ fun HomeScreen(
         CarmenCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Mapas sin conexión")
-                Text(if (mapaOfflineListo) {
-                    "Mapa de Carmen actualizado y guardado. Funciona sin internet."
-                } else {
-                    "El mapa de Carmen y los refugios vienen incluidos en la app: funcionan sin internet desde el primer uso."
-                })
+                Text("El mapa, las rutas peatonales y los refugios de Ciudad del Carmen están incluidos. No necesitas descargar nada.")
             }
         }
         SectionLabel("Apariencia")

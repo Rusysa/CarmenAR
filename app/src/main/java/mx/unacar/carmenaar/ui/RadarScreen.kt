@@ -60,13 +60,16 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun RadarScreen(
+internal fun RadarScreen(
     refugios: List<RefugioCercano>,
     heading: Float?,
     usandoOrigenColonia: Boolean,
+    guia: GuiaPeatonal,
+    destinoRuta: String?,
+    seleccionManualId: String?,
+    onSeleccionarRefugio: (String?) -> Unit,
     onBack: () -> Unit,
 ) {
-    var seleccionManualId by rememberSaveable { mutableStateOf<String?>(null) }
     val seleccionado = ShelterLocator.seleccionar(refugios, seleccionManualId)
     val alcanceM = remember(refugios) {
         val max = refugios.maxOfOrNull { it.distanciaM } ?: 1000.0
@@ -98,6 +101,26 @@ fun RadarScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item {
+                CarmenCard {
+                    Column(Modifier.padding(14.dp)) {
+                        SectionLabel("Guía por calles")
+                        destinoRuta?.let { Text(it) }
+                        val ruta = guia.ruta
+                        if (ruta == null) Text(guia.mensaje)
+                        else {
+                            guia.avisoUbicacion?.let { Text(it, color = CarmenWarning) }
+                            if (guia.enVivo) {
+                                Text(guia.indicacionActual())
+                                ruta.rumbo?.let { Text(instruccionDeGiro(it, heading)) }
+                                if (!ruta.llegada) Text("${GeoUtils.formatDistance(ruta.metros)} por calles")
+                            } else Text("Vista previa · ${GeoUtils.formatDistance(ruta.metros)} por calles")
+                        }
+                        Text("El radar inferior solo muestra distancias en línea recta.",
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             if (usandoOrigenColonia) {
                 item {
                     CarmenCard {
@@ -117,7 +140,7 @@ fun RadarScreen(
                     heading = heading,
                     seleccionadoId = seleccionado?.refugio?.id,
                     alcanceM = alcanceM,
-                    onSelect = { seleccionManualId = it },
+                    onSelect = onSeleccionarRefugio,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f),
@@ -139,7 +162,7 @@ fun RadarScreen(
                     else -> "Más cercano · ubicación del dispositivo"
                 })
                 if (seleccionManualId != null) {
-                    TextButton(onClick = { seleccionManualId = null }) { Text("Automático") }
+                    TextButton(onClick = { onSeleccionarRefugio(null) }) { Text("Automático") }
                 }
             }
 
@@ -158,7 +181,7 @@ fun RadarScreen(
                     item = item,
                     heading = heading,
                     selected = item.refugio.id == seleccionado?.refugio?.id,
-                    onClick = { seleccionManualId = item.refugio.id },
+                    onClick = { onSeleccionarRefugio(item.refugio.id) },
                 )
             }
 

@@ -41,7 +41,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -60,8 +61,6 @@ import mx.unacar.carmenaar.data.Colonia
 import mx.unacar.carmenaar.data.Coordenada
 import mx.unacar.carmenaar.data.MapaCarmen
 import mx.unacar.carmenaar.data.MapaMeta
-import mx.unacar.carmenaar.data.FuenteMapa
-import mx.unacar.carmenaar.sensors.rememberOnline
 import mx.unacar.carmenaar.sensors.DeviceLocation
 import mx.unacar.carmenaar.domain.ShelterLocator
 import android.content.Intent
@@ -70,16 +69,17 @@ import java.util.Locale
 import android.provider.Settings
 import mx.unacar.carmenaar.ui.theme.CarmenWarning
 import mx.unacar.carmenaar.ui.theme.LocalCarmenPalette
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import mx.unacar.carmenaar.domain.GeoUtils
 import mx.unacar.carmenaar.domain.RefugioCercano
+import mx.unacar.carmenaar.domain.RutaPeatonal
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import mx.unacar.carmenaar.ui.components.CarmenCard
 import mx.unacar.carmenaar.ui.components.ScreenHeader
 import mx.unacar.carmenaar.ui.components.SectionLabel
 import mx.unacar.carmenaar.ui.components.ShelterDetailCard
-import mx.unacar.carmenaar.ui.components.StatusPill
+import mx.unacar.carmenaar.ui.components.GpsBadge
 import mx.unacar.carmenaar.ui.theme.CarmenAccent
 import mx.unacar.carmenaar.ui.theme.CarmenBg
 import mx.unacar.carmenaar.ui.theme.CarmenOutline
@@ -92,37 +92,40 @@ import kotlin.math.cos
 import kotlin.math.max
 
 /**
- * Mapa vectorial con datos en línea y respaldo descargado/incluido.
+ * Mapa vectorial y red peatonal incluidos en el APK.
  * Marcador y ranking usan exclusivamente el fix del dispositivo, nunca una colonia.
  * La cartografía de OpenStreetMap se dibuja sin teselas.
 
  */
 @Composable
-fun MapScreen(
+internal fun MapScreen(
     refugios: List<RefugioCercano>,
     colonias: List<Colonia>,
     coloniaActualId: String,
     heading: Float?,
-    estado: MapaEstado,
+    mapaResultado: Result<MapaCarmen>?,
     ubicacion: DeviceLocation,
     origenManualLat: Double?,
     origenManualLon: Double?,
+    seleccionManualId: String?,
+    onSeleccionarRefugio: (String?) -> Unit,
+    guia: GuiaPeatonal,
+    onAbrirAr: () -> Unit,
     onElegirOrigen: (Double, Double) -> Unit,
     onUsarGps: () -> Unit,
     onSolicitarUbicacion: () -> Unit,
+    onActualizarUbicacion: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val mapa = estado.mapa
-    val scope = rememberCoroutineScope()
-    val enLinea = rememberOnline()
+    val mapa = mapaResultado?.getOrNull()
     val context = LocalContext.current
     // La posición elegida en el mapa tiene prioridad; el GPS es opcional.
     val origenManual = origenManualLat != null && origenManualLon != null
     val mostrarGps = !origenManual && ubicacion.hasFix && ubicacion.permissionGranted
     val mostrarOrigen = origenManual || mostrarGps
     val hayOrigen = origenManual || ubicacion.hasUsableFix
-    val marcadorLat = if (origenManual) origenManualLat!! else ubicacion.lat ?: 0.0
-    val marcadorLon = if (origenManual) origenManualLon!! else ubicacion.lon ?: 0.0
+    val marcadorLat = if (origenManual) origenManualLat else ubicacion.lat ?: 0.0
+    val marcadorLon = if (origenManual) origenManualLon else ubicacion.lon ?: 0.0
     val refugiosMapa = remember(
         refugios, origenManualLat, origenManualLon, ubicacion.lat, ubicacion.lon, ubicacion.hasUsableFix,
     ) {
@@ -133,9 +136,8 @@ fun MapScreen(
         }
     }
 
-    LaunchedEffect(estado) { estado.iniciar() }
 
-    var seleccionManualId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pasosAbiertos by rememberSaveable { mutableStateOf(false) }
     var modoElegir by rememberSaveable { mutableStateOf(false) }
     val seleccionado = if (origenManual) {
         ShelterLocator.seleccionar(refugiosMapa, seleccionManualId)
@@ -164,15 +166,7 @@ fun MapScreen(
             subtitle = "Calles y costa de Ciudad del Carmen",
             onBack = onBack,
             trailing = {
-                val (texto, color) = when {
-                    mapa == null -> "sin mapa" to CarmenTextDim
-                    estado.consultando -> "conectando" to CarmenWarning
-                    estado.fuente == FuenteMapa.EN_LINEA && !enLinea -> "en memoria" to CarmenWarning
-                    estado.fuente == FuenteMapa.EN_LINEA -> "en línea" to CarmenPrimary
-                    estado.fuente == FuenteMapa.DESCARGADO -> "offline · descargado" to CarmenAccent
-                    else -> "offline · incluido" to CarmenAccent
-                }
-                StatusPill(text = texto, color = color, filled = false)
+                GpsBadge(ubicacion)
             },
         )
 
@@ -229,11 +223,11 @@ fun MapScreen(
             }
             if (origenManual) {
                 TextButton(onClick = onUsarGps) { Text("Usar GPS") }
-            } else {
-                if (!ubicacion.permissionGranted || !ubicacion.precisePermissionGranted) {
-                    Column {
+            } else Column {
+                when {
+                    !ubicacion.permissionGranted -> {
                         TextButton(onClick = onSolicitarUbicacion) {
-                            Text(if (ubicacion.permissionGranted) "Mejorar precisión" else "Usar GPS")
+                            Text("Permitir ubicación")
                         }
                         TextButton(onClick = {
                             context.startActivity(Intent(
@@ -242,10 +236,16 @@ fun MapScreen(
                             ))
                         }) { Text("Permisos app") }
                     }
+                    !ubicacion.precisePermissionGranted ->
+                        TextButton(onClick = onSolicitarUbicacion) { Text("Permiso preciso") }
                 }
-                TextButton(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                }) { Text("Ajustes GPS") }
+                if (ubicacion.permissionGranted && ubicacion.providersEnabled != false) {
+                    TextButton(onClick = onActualizarUbicacion) { Text("Actualizar GPS") }
+                } else if (ubicacion.permissionGranted) {
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    }) { Text("Activar GPS") }
+                }
             }
         }
 
@@ -279,26 +279,16 @@ fun MapScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        SectionLabel("Mapa no disponible")
+                        SectionLabel(if (mapaResultado == null) "Cargando mapa local" else "Mapa no disponible")
                         Text(
-                            text = if (estado.consultando) {
-                                "Cargando el mapa…"
+                            text = if (mapaResultado == null) {
+                                "Abriendo el mapa incluido en la app…"
                             } else {
-                                "No se pudo cargar el mapa. La app sigue funcionando con " +
-                                    "la brújula y el radar 2D."
+                                "No se pudo abrir el mapa incluido. Reinstala la app. Puedes seguir consultando el catálogo."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = CarmenTextDim,
                         )
-                        Text(
-                            text = estado.errorLocal ?: estado.mensaje ?: "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        TextButton(
-                            onClick = { scope.launch { estado.reintentar() } },
-                            enabled = !estado.consultando,
-                        ) { Text("Reintentar") }
                     }
                 }
             }
@@ -317,11 +307,11 @@ fun MapScreen(
             mostrarUbicacion = mostrarOrigen,
             ubicacionActual = hayOrigen,
             precisionM = if (mostrarGps) ubicacion.accuracyM else null,
-            dibujarDireccion = hayOrigen,
+            ruta = guia.ruta,
             modoElegir = modoElegir,
             onElegirPunto = { lat, lon ->
                 onElegirOrigen(lat, lon)
-                seleccionManualId = null
+                onSeleccionarRefugio(null)
                 seguirGps = false
                 modoElegir = false
             },
@@ -331,7 +321,7 @@ fun MapScreen(
             seleccionadoId = seleccionadoId,
             zoom = zoom,
             pan = Offset(panX, panY),
-            onSelect = { seleccionManualId = it },
+            onSelect = onSeleccionarRefugio,
             onZoom = { factor ->
                 zoom = (zoom * factor).coerceIn(0.5f, 8f)
             },
@@ -371,15 +361,6 @@ fun MapScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        EstadoOfflineCard(
-            estado = estado,
-            hayInternet = enLinea,
-            onActualizar = { scope.launch { estado.descargar() } },
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-
-        Spacer(Modifier.height(8.dp))
-
         CarmenCard(
             modifier = Modifier.padding(horizontal = 16.dp),
             borderColor = if (seleccionado != null) {
@@ -406,42 +387,86 @@ fun MapScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (seleccionado != null && hayOrigen) {
+                    val ruta = guia.ruta
+                    if (ruta != null) {
                         Text(
-                            text = "${GeoUtils.formatDistance(seleccionado.distanciaM)} en línea recta",
+                            text = when {
+                                !guia.enVivo -> "Vista previa · ${GeoUtils.formatDistance(ruta.metros)} por calles"
+                                ruta.llegada -> "Fin de la guía por calles"
+                                else -> "${GeoUtils.formatDistance(ruta.metros)} por calles"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = CarmenAccent,
                         )
                         Text(
-                            text = "Pellizca para acercar · arrastra para mover",
+                            text = guia.avisoUbicacion ?: guia.indicacionActual(),
                             style = MaterialTheme.typography.labelSmall,
                             color = CarmenTextDim,
                         )
                     } else {
                         Text(
-                            text = "Pellizca para acercar y arrastra para mover el mapa.",
+                            text = guia.mensaje,
                             style = MaterialTheme.typography.labelSmall,
                             color = CarmenTextDim,
                         )
+                        guia.avisoUbicacion?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = CarmenWarning)
+                        }
                     }
                 }
-                if (seleccionManualId != null) {
-                    TextButton(onClick = { seleccionManualId = null }) { Text("Automático") }
-                }
-                if (seleccionado != null) {
-                    TextButton(onClick = { fichaAbierta = true }) {
-                        Text("Ficha")
+                Column {
+                    if (seleccionado != null) {
+                        TextButton(onClick = { fichaAbierta = true }) { Text("Ficha") }
+                    }
+                    if (guia.ruta != null) {
+                        TextButton(onClick = { pasosAbiertos = true }) { Text("Pasos") }
+                    } else if (seleccionManualId != null) {
+                        TextButton(onClick = { onSeleccionarRefugio(null) }) { Text("Automático") }
                     }
                 }
             }
         }
 
         Text(
-            text = "Datos de OpenStreetMap simplificados. No usar para navegacion " +
-                "maritima ni para calcular rutas peatonales exactas.",
+            text = "OpenStreetMap no informa calles inundadas ni refugios abiertos. Sigue a Protección Civil.",
             style = MaterialTheme.typography.labelSmall,
             color = CarmenTextDim,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+    }
+
+    if (pasosAbiertos) {
+        AlertDialog(
+            onDismissRequest = { pasosAbiertos = false },
+            title = { Text("Indicaciones peatonales") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val ruta = guia.ruta
+                    if (ruta == null) Text(guia.mensaje)
+                    if (ruta != null && !guia.enVivo) Text("Vista previa; no indica giros en vivo.")
+                    guia.avisoUbicacion?.let { Text(it, color = CarmenWarning) }
+                    ruta?.pasos?.forEachIndexed { i, paso ->
+                        Text("${i + 1}. ${paso.indicacion}" +
+                            if (paso.metros > 0) " · ${GeoUtils.formatDistance(paso.metros)}" else "")
+                    }
+                    if (seleccionManualId != null) {
+                        TextButton(onClick = { onSeleccionarRefugio(null); pasosAbiertos = false }) {
+                            Text("Elegir el más cercano")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pasosAbiertos = false }) { Text("Cerrar") }
+            },
+            dismissButton = {
+                if (guia.ruta != null && guia.enVivo) {
+                    TextButton(onClick = { pasosAbiertos = false; onAbrirAr() }) { Text("Guiar en AR") }
+                }
+            },
         )
     }
 
@@ -482,7 +507,7 @@ private fun MapaCanvas(
     mostrarUbicacion: Boolean,
     ubicacionActual: Boolean,
     precisionM: Float?,
-    dibujarDireccion: Boolean,
+    ruta: RutaPeatonal?,
     modoElegir: Boolean,
     onElegirPunto: (Double, Double) -> Unit,
     centroLat: Double,
@@ -619,6 +644,7 @@ private fun MapaCanvas(
                 withTransform({
                     translate(proyeccion.origenX, proyeccion.origenY)
                     scale(proyeccion.escala, proyeccion.escala, pivot = Offset.Zero)
+                    clipRect(0f, 0f, proyeccion.aspectX, 1f)
                 }) {
                     // Cuerpos de agua y laguna.
                     paths.agua.forEach { agua ->
@@ -673,21 +699,40 @@ private fun MapaCanvas(
                 val seleccionado = refugios.firstOrNull { it.refugio.id == seleccionadoId }
                 val origen = proyeccion.pantalla(origenLat, origenLon)
 
-                // Linea punteada hacia el refugio seleccionado.
-                if (seleccionado != null && dibujarDireccion) {
-                    val destino = proyeccion.pantalla(
-                        seleccionado.refugio.lat,
-                        seleccionado.refugio.lon,
-                    )
-                    drawLine(
-                        color = colorPrimario.copy(alpha = 0.8f),
-                        start = origen,
-                        end = destino,
-                        strokeWidth = 2.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(9.dp.toPx(), 7.dp.toPx()),
-                        ),
-                    )
+                if (ruta != null && ruta.puntos.size >= 2) {
+                    val puntosRuta = ruta.puntos.map { proyeccion.pantalla(it.lat, it.lon) }
+                    val trazado = Path().apply {
+                        puntosRuta.forEachIndexed { i, punto ->
+                            if (i == 0) moveTo(punto.x, punto.y) else lineTo(punto.x, punto.y)
+                        }
+                    }
+                    drawPath(trazado, colorFondoMarcador, style = Stroke(8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(trazado, colorPrimario, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    var restante = 24.dp.toPx()
+                    for (i in 1 until puntosRuta.size) {
+                        val a = puntosRuta[i - 1]
+                        val vector = puntosRuta[i] - a
+                        val largo = vector.getDistance()
+                        if (largo < restante) {
+                            restante -= largo
+                            continue
+                        }
+                        if (largo <= 0f || ruta.llegada) break
+                        val direccion = vector / largo
+                        val centroFlecha = a + direccion * restante
+                        val lado = Offset(-direccion.y, direccion.x) * 5.dp.toPx()
+                        val punta = centroFlecha + direccion * 7.dp.toPx()
+                        val base = centroFlecha - direccion * 5.dp.toPx()
+                        val flecha = Path().apply {
+                            moveTo(punta.x, punta.y)
+                            lineTo(base.x + lado.x, base.y + lado.y)
+                            lineTo(base.x - lado.x, base.y - lado.y)
+                            close()
+                        }
+                        drawPath(flecha, colorFondoMarcador, style = Stroke(3.dp.toPx()))
+                        drawPath(flecha, color = colorPrimario)
+                        break
+                    }
                 }
 
                 // Marcadores de refugios.
@@ -919,7 +964,11 @@ private fun DrawScope.dibujarEscala(
 }
 
 /** Orden de dibujo: las calles locales quedan debajo de las avenidas. */
-private val ORDEN_VIALIDAD = listOf("residential", "tertiary", "secondary", "primary", "trunk")
+private val ORDEN_VIALIDAD = listOf(
+    "path", "footway", "steps", "cycleway", "track", "pedestrian", "service", "living_street",
+    "unclassified", "residential", "tertiary_link", "tertiary", "secondary_link", "secondary",
+    "primary_link", "primary", "trunk_link", "trunk", "motorway",
+)
 
 /** Colores planos del mapa: negro AMOLED en oscuro y blanco en claro. */
 private class ColoresMapa(
@@ -970,39 +1019,6 @@ private fun coloresMapa(oscuro: Boolean): ColoresMapa = if (oscuro) {
         ),
         callesLocales = Color(0xFFD0D4D8),
     )
-}
-
-@Composable
-private fun EstadoOfflineCard(
-    estado: MapaEstado,
-    hayInternet: Boolean,
-    onActualizar: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    CarmenCard(modifier = modifier) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                SectionLabel("Mapa sin conexión")
-                Text(
-                    text = estado.mensaje ?: when {
-                        estado.descargando -> "Descargando mapa…"
-                        estado.consultando -> "Consultando datos en línea…"
-                        estado.hayDescarga -> "Mapa actualizado y guardado. Funciona sin conexión."
-                        else -> "El mapa viene incluido en la app y funciona sin conexión."
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-                    color = CarmenTextDim,
-                )
-            }
-            val ocupado = estado.descargando || estado.consultando
-            TextButton(onClick = onActualizar, enabled = !ocupado && hayInternet) {
-                Text("Actualizar")
-            }
-        }
-    }
 }
 
 private fun anchoVialidad(tipo: String): Float = when (tipo) {

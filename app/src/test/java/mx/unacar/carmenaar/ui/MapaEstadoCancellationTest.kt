@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import mx.unacar.carmenaar.data.ErrorHttpMapa
 import mx.unacar.carmenaar.data.FuenteMapa
-import mx.unacar.carmenaar.data.MapRepository
+import mx.unacar.carmenaar.data.LegacyMapRepository as MapRepository
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

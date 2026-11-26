@@ -46,6 +46,7 @@ data class DeviceLocation(
     val networkEnabled: Boolean? = null,
     val precisePermissionGranted: Boolean = false,
     val acquisitionTimedOut: Boolean = false,
+    val acquisitionPending: Boolean = false,
 ) {
     val hasFix: Boolean
         get() = lat != null && lon != null && lat.isFinite() && lon.isFinite() &&
@@ -55,16 +56,41 @@ data class DeviceLocation(
     val isStale: Boolean
         get() = hasFix && (ageMillis == null || ageMillis > LocationFixPolicy.MAX_FIX_AGE_MILLIS)
 
+    /** Una ubicación válida para el mapa no siempre permite indicar un giro en vivo. */
+    val canGuideWalking: Boolean
+        get() = hasUsableFix && precisePermissionGranted &&
+            ageMillis != null && ageMillis <= WALKING_MAX_AGE_MILLIS &&
+            accuracyM != null && accuracyM.isFinite() && accuracyM in 0f..WALKING_MAX_ACCURACY_M
+
+    val walkingLocationNotice: String?
+        get() = when {
+            !hasUsableFix -> statusMessage
+            !precisePermissionGranted -> "Android solo comparte ubicación aproximada. Para guiarte en vivo, activa «Usar ubicación precisa» en los permisos de CarmenAR."
+            ageMillis == null || ageMillis > WALKING_MAX_AGE_MILLIS ->
+                if (acquisitionPending) "Buscando una lectura nueva. Mientras tanto, la ruta es una vista previa."
+                else "La última ubicación ya no es reciente. Pulsa «Actualizar GPS» o espera una nueva lectura."
+            !canGuideWalking -> {
+                val margen = accuracyM?.takeIf { it.isFinite() && it >= 0f }?.toInt()
+                if (margen == null) "El GPS no informó la precisión. Busca cielo abierto para obtener guía en vivo."
+                else "Señal débil (±$margen m). Puedes consultar el mapa; busca cielo abierto para activar la guía en vivo."
+            }
+            accuracyM != null && accuracyM > WALKING_GOOD_ACCURACY_M ->
+                "Ubicación estimada (±${accuracyM.toInt()} m). Confirma la calle antes de seguir un giro."
+            else -> null
+        }
+
     /** Mensaje disponible para la UI; este sensor no muestra ni solicita permisos por su cuenta. */
     val statusMessage: String
         get() = when {
             !permissionGranted -> "Permite el acceso a la ubicación en los ajustes de la app."
             providersEnabled == false -> "Activa la ubicación del dispositivo (GPS o red)."
+            isStale -> "La última ubicación está desactualizada; buscando una nueva señal."
+            hasUsableFix && acquisitionPending -> "Se conserva la ubicación mientras se busca una lectura nueva…"
+            hasUsableFix && acquisitionTimedOut -> "Se conserva la última ubicación. Todavía no llega una lectura nueva."
+            hasUsableFix -> "Ubicación recibida."
             !isListening -> "Ubicación en pausa o no disponible."
             acquisitionTimedOut -> "Sin muestra nueva tras 20 s; la búsqueda continúa. Prueba al aire libre."
-            isStale -> "La última ubicación está desactualizada; buscando una nueva señal."
-            !hasFix -> "Buscando ubicación GPS o de red…"
-            else -> "Ubicación actualizada."
+            else -> "Buscando ubicación GPS…"
         }
 }
 
@@ -74,12 +100,16 @@ data class DeviceLocation(
  * No usa Google Play Services ni requiere internet de la app.
  */
 @Composable
-fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): DeviceLocation {
+fun rememberDeviceLocation(
+    enabled: Boolean,
+    permissionGranted: Boolean,
+    refreshRequest: Int = 0,
+): DeviceLocation {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var location by remember { mutableStateOf(DeviceLocation()) }
 
-    DisposableEffect(context, lifecycle, enabled, permissionGranted) {
+    DisposableEffect(context, lifecycle, enabled, permissionGranted, refreshRequest) {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         val handler = Handler(Looper.getMainLooper())
         val providers = buildList {
@@ -102,6 +132,7 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
             if (active) {
                 location = location.copy(
                     acquisitionTimedOut = (location.elapsedRealtimeNanos ?: 0L) < acquisitionStartedNanos,
+                    acquisitionPending = false,
                     isListening = continuousListening,
                 )
             }
@@ -139,6 +170,8 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
                 timeMillis = candidate.time,
                 elapsedRealtimeNanos = candidateElapsedNanos,
                 ageMillis = LocationFixPolicy.ageMillis(fix, now),
+                acquisitionPending = location.acquisitionPending &&
+                    candidateElapsedNanos < acquisitionStartedNanos,
                 acquisitionTimedOut = location.acquisitionTimedOut &&
                     candidateElapsedNanos < acquisitionStartedNanos,
             )
@@ -165,13 +198,18 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
             } catch (_: SecurityException) {
                 // Puede revocarse el permiso entre la comprobacion y la baja.
             }
-            location = location.copy(isListening = false, acquisitionTimedOut = false)
+            location = location.copy(isListening = false, acquisitionTimedOut = false, acquisitionPending = false)
         }
 
         fun refresh() {
             stopUpdates()
             updateAge()
             val allowed = hasLocationPermission(context)
+            val precise = hasPreciseLocationPermission(context)
+            if (allowed != location.permissionGranted || precise != location.precisePermissionGranted) {
+                // No reutilizar una muestra obtenida con un nivel de permiso anterior.
+                location = DeviceLocation()
+            }
             val states = providers.associateWith { provider ->
                 try {
                     manager?.isProviderEnabled(provider)
@@ -183,16 +221,17 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
             }
             location = location.copy(
                 permissionGranted = allowed,
-                precisePermissionGranted = hasPreciseLocationPermission(context),
+                precisePermissionGranted = precise,
                 gpsEnabled = states[LocationManager.GPS_PROVIDER],
                 networkEnabled = states[LocationManager.NETWORK_PROVIDER],
                 providersEnabled = when {
-                    states.values.any { it == true } -> true
-                    states.values.any { it == null } -> null
+                    manager != null && Build.VERSION.SDK_INT >= 28 -> manager.isLocationEnabled
+                    states.any { (provider, state) -> provider != LocationManager.PASSIVE_PROVIDER && state == true } -> true
+                    states.any { (provider, state) -> provider != LocationManager.PASSIVE_PROVIDER && state == null } -> null
                     else -> false
                 },
             )
-            if (!enabled || !allowed || manager == null ||
+            if (!enabled || !allowed || manager == null || location.providersEnabled == false ||
                 !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             ) return
             active = true
@@ -241,7 +280,10 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
                     }
                 }
             }
-            if (location.isListening) handler.postDelayed(currentTimeout, CURRENT_FIX_TIMEOUT_MILLIS)
+            if (location.isListening && (location.elapsedRealtimeNanos ?: 0L) < acquisitionStartedNanos) {
+                location = location.copy(acquisitionPending = true)
+                handler.postDelayed(currentTimeout, CURRENT_FIX_TIMEOUT_MILLIS)
+            }
         }
 
         val receiver = object : BroadcastReceiver() {
@@ -306,8 +348,11 @@ fun rememberDeviceLocation(enabled: Boolean, permissionGranted: Boolean): Device
 }
 
 internal const val CURRENT_FIX_TIMEOUT_MILLIS = 20_000L
+private const val WALKING_MAX_AGE_MILLIS = 30_000L
+private const val WALKING_MAX_ACCURACY_M = 60f
+private const val WALKING_GOOD_ACCURACY_M = 35f
 
-private fun hasPreciseLocationPermission(context: Context): Boolean =
+internal fun hasPreciseLocationPermission(context: Context): Boolean =
     context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 fun hasLocationPermission(context: Context): Boolean {

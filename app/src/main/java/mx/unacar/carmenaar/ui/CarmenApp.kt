@@ -1,5 +1,8 @@
 package mx.unacar.carmenaar.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,15 +35,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import mx.unacar.carmenaar.data.CarmenDataset
+import mx.unacar.carmenaar.data.Coordenada
 import mx.unacar.carmenaar.data.DatasetRepository
 import mx.unacar.carmenaar.data.MapRepository
-import mx.unacar.carmenaar.sensors.rememberOnline
+import mx.unacar.carmenaar.data.MapaCarmen
 import mx.unacar.carmenaar.ui.theme.ModoTema
-import mx.unacar.carmenaar.domain.CarmenCoverage
 import mx.unacar.carmenaar.domain.GeoUtils
 
 import mx.unacar.carmenaar.domain.ShelterLocator
 import mx.unacar.carmenaar.sensors.hasLocationPermission
+import mx.unacar.carmenaar.sensors.hasPreciseLocationPermission
 import mx.unacar.carmenaar.sensors.rememberCompassHeading
 import mx.unacar.carmenaar.sensors.rememberDeviceLocation
 import mx.unacar.carmenaar.ui.theme.CarmenBg
@@ -82,18 +87,20 @@ private fun CarmenApp(
     onModoTemaChange: (ModoTema) -> Unit,
 ) {
     val context = LocalContext.current
-    val mapaEstado = remember { MapaEstado(MapRepository(context)) }
-    val enLinea = rememberOnline()
+    val mapaResultado by produceState<Result<MapaCarmen>?>(null, context) {
+        value = MapRepository(context).load()
+    }
+    val mapa = mapaResultado?.getOrNull()
 
     var pantalla by rememberSaveable { mutableStateOf(Pantalla.INICIO.name) }
-    // El mapa viaja dentro de la app: se carga localmente, sin depender de internet.
-    LaunchedEffect(mapaEstado) { mapaEstado.iniciar() }
 
     // Posición elegida por la persona en el mapa; tiene prioridad sobre el GPS.
     var manualLat by rememberSaveable { mutableStateOf<Double?>(null) }
     var manualLon by rememberSaveable { mutableStateOf<Double?>(null) }
+    var destinoId by rememberSaveable { mutableStateOf<String?>(null) }
 
     var permisoUbicacion by remember { mutableStateOf(hasLocationPermission(context)) }
+    var solicitudGps by remember { mutableStateOf(0) }
     val lanzadorPermisos = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { concesiones ->
@@ -101,12 +108,23 @@ private fun CarmenApp(
     }
 
     fun solicitarUbicacion() {
+        if (hasLocationPermission(context) && !hasPreciseLocationPermission(context)) {
+            context.startActivity(Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ))
+            return
+        }
         lanzadorPermisos.launch(
             arrayOf(
                 android.Manifest.permission.ACCESS_FINE_LOCATION,
                 android.Manifest.permission.ACCESS_COARSE_LOCATION,
             ),
         )
+    }
+
+    fun actualizarUbicacion() {
+        if (hasLocationPermission(context)) solicitudGps++ else solicitarUbicacion()
     }
 
     // --- Realidad aumentada: disponibilidad de ARCore y permiso de camara ---
@@ -122,6 +140,8 @@ private fun CarmenApp(
     ) { concedido ->
         permisoCamara = concedido
         if (concedido) {
+            manualLat = null
+            manualLon = null
             pantalla = Pantalla.AR.name
         } else {
             arAviso = "Sin permiso de camara no es posible mostrar la vista de realidad " +
@@ -130,28 +150,31 @@ private fun CarmenApp(
     }
 
     fun intentarAbrirAr() {
-        // La comprobación síncrona puede devolver UNKNOWN_CHECKING y rechazar
-        // por error un teléfono compatible en su primer intento.
-        com.google.ar.core.ArCoreApk.getInstance().checkAvailabilityAsync(context) { disponibilidad ->
-            when {
-                disponibilidad.isSupported -> {
-                    permisoCamara = context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
-                        android.content.pm.PackageManager.PERMISSION_GRANTED
-                    if (permisoCamara) pantalla = Pantalla.AR.name
-                    else lanzadorCamara.launch(android.Manifest.permission.CAMERA)
-                    // SceneView solicita instalar/actualizar ARCore cuando hace falta.
-                }
-                disponibilidad.isUnknown -> arAviso =
-                    "No se pudo comprobar ARCore. Revisa tu conexión y vuelve a intentar."
-                else -> arAviso =
-                    "Este dispositivo no es compatible con ARCore. Puedes usar el mapa y la brújula."
-            }
+        // Consultar solo los paquetes instalados, sin comprobación remota de ARCore.
+        val arInstalado = try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getApplicationInfo("com.google.ar.core", 0).enabled
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            false
         }
+        if (!arInstalado) {
+            arAviso = "La cámara AR requiere Servicios de Google Play para RA ya instalados. " +
+                "Esta app no los descarga. Puedes usar el mapa y la brújula sin conexión."
+            return
+        }
+        permisoCamara = context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (permisoCamara) {
+            manualLat = null
+            manualLon = null
+            pantalla = Pantalla.AR.name
+        } else lanzadorCamara.launch(android.Manifest.permission.CAMERA)
     }
 
     val ubicacion = rememberDeviceLocation(
         enabled = true,
         permissionGranted = permisoUbicacion,
+        refreshRequest = solicitudGps,
     )
     val heading by rememberCompassHeading()
 
@@ -188,13 +211,27 @@ private fun CarmenApp(
         else -> colonia.lon
     }
     // La cobertura limita el catálogo, nunca debe sustituir la posición real.
-    val fueraDeArea = origenReal && !CarmenCoverage.dentroDelArea(origenLat, origenLon)
+    val fueraDeArea = origenReal && mapa?.meta?.contiene(origenLat, origenLon) == false
 
     val cercanos = remember(origenLat, origenLon, dataset) {
         ShelterLocator.ordenar(origenLat, origenLon, dataset.refugios)
     }
-    val cercano = if (origenReal) cercanos.firstOrNull() else null
+    val cercano = if (origenReal && !fueraDeArea) cercanos.firstOrNull() else null
     val pantallaActual = runCatching { Pantalla.valueOf(pantalla) }.getOrDefault(Pantalla.INICIO)
+    val destino = cercanos.firstOrNull { it.refugio.id == destinoId } ?: cercano
+    LaunchedEffect(pantallaActual, destino?.refugio?.id) {
+        if (pantallaActual == Pantalla.AR && destinoId == null) destinoId = destino?.refugio?.id
+    }
+    val guia = rememberGuiaPeatonal(
+        mapa = mapa,
+        origen = if (origenReal) Coordenada(origenLat, origenLon) else null,
+        destino = destino?.refugio,
+        manual = origenManual,
+        activo = pantallaActual in listOf(Pantalla.MAPA, Pantalla.AR, Pantalla.RADAR),
+        mapaInvalido = mapaResultado?.isFailure == true,
+        gpsEnVivo = !origenManual && ubicacion.canGuideWalking,
+        avisoUbicacion = if (origenManual) null else ubicacion.walkingLocationNotice,
+    )
 
     BackHandler(enabled = pantallaActual != Pantalla.INICIO) {
         pantalla = Pantalla.INICIO.name
@@ -202,9 +239,11 @@ private fun CarmenApp(
 
     when (pantallaActual) {
         Pantalla.AR -> ArScreen(
-            cercano = cercano,
+            cercano = destino,
+            guia = guia,
             heading = heading,
-            origenEsReal = origenReal,
+            onActualizarUbicacion = { actualizarUbicacion() },
+            onSolicitarUbicacion = if (!ubicacion.precisePermissionGranted) ({ solicitarUbicacion() }) else null,
             onBack = { pantalla = Pantalla.INICIO.name },
         )
 
@@ -226,17 +265,16 @@ private fun CarmenApp(
                     onUsarGps = {
                         manualLat = null
                         manualLon = null
-                        if (!permisoUbicacion) solicitarUbicacion()
+                        actualizarUbicacion()
                     },
                     onSolicitarUbicacion = { solicitarUbicacion() },
+                    onActualizarUbicacion = { actualizarUbicacion() },
 
                     onAbrirAr = { intentarAbrirAr() },
                     onAbrirMapa = { pantalla = Pantalla.MAPA.name },
                     onAbrirRadar = { pantalla = Pantalla.RADAR.name },
                     onAbrirRefugios = { pantalla = Pantalla.REFUGIOS.name },
                     onAbrirAcerca = { pantalla = Pantalla.ACERCA.name },
-                    enLinea = enLinea,
-                    mapaOfflineListo = mapaEstado.hayDescarga,
                     modoTema = modoTema,
                     onModoTemaChange = onModoTemaChange,
                 )
@@ -246,10 +284,17 @@ private fun CarmenApp(
                     colonias = dataset.colonias,
                     coloniaActualId = colonia.id,
                     heading = heading,
-                    estado = mapaEstado,
+                    mapaResultado = mapaResultado,
                     ubicacion = ubicacion,
                     origenManualLat = manualLat,
                     origenManualLon = manualLon,
+                    seleccionManualId = destinoId,
+                    onSeleccionarRefugio = { destinoId = it },
+                    guia = guia,
+                    onAbrirAr = {
+                        destinoId = destino?.refugio?.id
+                        intentarAbrirAr()
+                    },
                     onElegirOrigen = { lat, lon ->
                         manualLat = lat
                         manualLon = lon
@@ -257,9 +302,10 @@ private fun CarmenApp(
                     onUsarGps = {
                         manualLat = null
                         manualLon = null
-                        if (!permisoUbicacion) solicitarUbicacion()
+                        actualizarUbicacion()
                     },
                     onSolicitarUbicacion = { solicitarUbicacion() },
+                    onActualizarUbicacion = { actualizarUbicacion() },
                     onBack = { pantalla = Pantalla.INICIO.name },
                 )
 
@@ -267,6 +313,10 @@ private fun CarmenApp(
                     refugios = cercanos,
                     heading = heading,
                     usandoOrigenColonia = usandoOrigenColonia,
+                    guia = guia,
+                    destinoRuta = destino?.refugio?.nombre,
+                    seleccionManualId = destinoId,
+                    onSeleccionarRefugio = { destinoId = it },
                     onBack = { pantalla = Pantalla.INICIO.name },
                 )
 

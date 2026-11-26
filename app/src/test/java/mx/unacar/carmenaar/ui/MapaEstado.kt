@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import mx.unacar.carmenaar.data.ErrorHttpMapa
 import mx.unacar.carmenaar.data.FuenteMapa
-import mx.unacar.carmenaar.data.MapRepository
+import mx.unacar.carmenaar.data.LegacyMapRepository as MapRepository
 import mx.unacar.carmenaar.data.MapaCarmen
 import org.json.JSONException
 
@@ -27,7 +27,7 @@ import org.json.JSONException
  * persiste antes de usarla. `prepararOffline` ya no se invoca desde la UI.
  */
 @Stable
-class MapaEstado internal constructor(
+internal class MapaEstado internal constructor(
     private val repo: MapRepository,
     private val io: CoroutineDispatcher,
 ) {
@@ -122,7 +122,7 @@ class MapaEstado internal constructor(
         withContext(io) { repo.borrarDescarga() }
         hayDescarga = false
         mensaje = "Descarga eliminada."
-        if (fuente == FuenteMapa.DESCARGADO) cargarLocal()
+        if (fuente != FuenteMapa.INCLUIDO) cargarLocal()
     }
 
     private fun fallbackActual(): String = when {

@@ -1,18 +1,17 @@
 # CarmenAR
 
-Prototipo Android nativo de **orientación hacia refugios de referencia de Ciudad del Carmen, Campeche**, mediante mapa vectorial, radar/brújula 2D y cámara con ARCore/SceneView. La vista AR conserva flechas pequeñas y líneas de cota relativas al suelo; **ya no representa agua ni simula una inundación**. Inicio no ofrece escenarios, niveles de riesgo ni controles de altura de agua.
+Prototipo Android nativo de **orientación hacia refugios de referencia de Ciudad del Carmen, Campeche**, con mapa vectorial y red peatonal precargados, brújula y flecha 3D con ARCore/SceneView. El mapa y las rutas funcionan sin internet desde la primera apertura. La vista AR conserva las cotas relativas al suelo; **no simula inundaciones**.
 
-> **No es una herramienta de evacuación validada.** Distancias y flechas indican dirección en línea recta, no rutas transitables ni calles seguras. El catálogo local no confirma que una sede esté abierta, habilitada o sea segura hoy. Seguir las indicaciones de Protección Civil; no tomar decisiones de evacuación con este prototipo.
+> **No es una herramienta de evacuación validada.** Las rutas siguen la red disponible en OpenStreetMap, pero no detectan inundaciones, cierres u obstáculos en tiempo real. El catálogo no confirma que las sedes estén abiertas o habilitadas. Sigue las indicaciones de Protección Civil.
 
 ## Estado y documentación
 
-Documentación revisada el **24 de noviembre de 2026** mediante lectura de las fuentes de trabajo, que siguen en evolución. Referencia previa a estos cambios: commit `46125ef`; no implica que el código descrito esté incluido en él.
+Documentación de la versión con rutas peatonales y guía AR, **25 de noviembre de 2026**.
 
 - [Validación y protocolo manual](docs/VALIDACION.md): distingue evidencia histórica, comprobaciones documentales y pruebas actuales pendientes.
+- [Guía de uso](GUIA_CARMENAR.md): pasos para consultar y seguir una ruta sin conexión.
 - [Contexto académico](CarmenAR.md): conserva los antecedentes y adapta el alcance a orientación, no a simulación de agua.
-- **Validación ejecutada por el agente:** pruebas JVM, build debug y Lint offline con `BUILD SUCCESSFUL`; **117 pruebas, 0 fallos, 0 errores y 0 omitidas**. Lint confirmado: **0 errores, 9 avisos y 3 sugerencias (`hints`)**. El comando y desglose constan en [VALIDACION.md](docs/VALIDACION.md).
-- El agente instaló y lanzó mediante `am start` un debug de esta revisión **antes de los últimos ajustes**. UIAutomator agotó 20 s al obtener el dump; no se validaron GPS ni AR físicamente. Después, **el APK de la compilación final se reinstaló correctamente** (`adb install -r` → `Success`). Su apertura e interacción física siguen pendientes.
-- El registro más antiguo de instalación/arranque en M2007J20CG con pantalla bloqueada se conserva como evidencia histórica separada, no como prueba funcional actual.
+- La evidencia de pruebas, Lint y arranque en [VALIDACION.md](docs/VALIDACION.md) pertenece a revisiones anteriores. No valida las rutas nuevas ni el comportamiento de la flecha 3D en campo.
 
 ## Funciones y datos
 
@@ -20,45 +19,37 @@ Documentación revisada el **24 de noviembre de 2026** mediante lectura de las f
 - Catálogo local de seis sedes de referencia: UNACAR Campus II, Cancha Revolución, Unidad Deportiva 20 de Noviembre, DIF Carmen, Sección 47 y Centro Cultural Universitario.
 - Distancia Haversine y rumbo calculados localmente; no se buscan refugios nuevos por internet.
 - Mapa con calles, costa, cuerpos de agua cartográficos, colonias, refugios y posición real. El agua del mapa base no es una simulación AR.
-- Preparación offline **automática y obligatoria al entrar a la app con internet**, si falta una descarga válida; no exige abrir primero el mapa.
-- AR con fijación explícita del suelo, flechas de escala fija y cotas de referencia; información textual en un panel sobre la cámara.
+- El mapa, la red peatonal y los refugios vienen incluidos. La app no solicita permisos de internet, ni restaura mapas descargados por versiones anteriores.
+- La ruta se traza sobre las calles. **Pasos** muestra giros, nombres disponibles y distancias por tramo.
+- La flecha 3D en AR acompaña el movimiento de la cámara y apunta al tramo activo que se actualiza con la ubicación.
 - Apariencia Auto/Claro/Oscuro, con preferencia persistida y paleta plana sin degradados.
 
 ### Procedencia de los datos
 
 | Información | Procedencia y actualización |
 |---|---|
-| Calles, costa y agua cartográfica | OpenStreetMap vía Overpass; descarga privada persistente y extracto incluido en el APK |
+| Calles, costa, agua y red peatonal | Extracto de OpenStreetMap incluido en `app/src/main/assets/mapa_carmen.json` |
 | Refugios, coordenadas, capacidades y accesibilidad | `app/src/main/assets/refugios_carmen.json`; catálogo de referencia, sin actualización operativa en vivo |
 | Colonias | JSON local; referencias cartográficas y respaldo demostrativo en vistas que aún lo usan |
 | Posición y orientación | `LocationManager` y sensores Android, no Overpass |
 | Escenarios y cálculo de riesgo históricos | Permanecen en el JSON y `RiskEngine` por compatibilidad; no alimentan el flujo actual de Inicio/AR |
 
-Descargar cartografía no actualiza refugios ni confirma su disponibilidad. No hay pronóstico meteorológico, medición de agua con la cámara, alerta oficial en vivo ni modelo hidráulico validado. Los campos y pruebas históricos de riesgo no significan que la app siga mostrando una inundación simulada. `AboutScreen` ya está reescrito para explicar orientación, fuentes y preparación offline obligatoria; no presenta el modelo de agua anterior como función vigente.
+El catálogo no confirma la disponibilidad de los refugios. No hay pronóstico meteorológico, medición de agua con la cámara, alerta oficial en vivo ni modelo hidráulico validado. Los campos históricos de riesgo no significan que la app siga mostrando una inundación simulada.
 
-## Preparación offline obligatoria
+## Usar la ruta sin internet
 
-1. **Entrada:** el estado compartido de la app lee y valida `filesDir/mapa_carmen_descargado.json`. No basta con que exista o sea JSON interpretable: exige límites finitos en rangos geográficos válidos, mínimos menores que máximos, centro finito dentro de la caja, coordenadas válidas y al menos una calle dibujable. Si falta o falla esa validación, carga `assets/mapa_carmen.json` como respaldo; el archivo corrupto no completa la preparación offline.
-2. **Con internet y sin descarga válida:** se consulta Overpass y se guarda automáticamente el mapa. Un modal de **Preparación offline obligatoria** bloquea la interacción; no se puede descartar ni tiene opción de omitir. Avisa que puede usar datos móviles si esa es la conexión activa.
-3. **Éxito:** el mapa solo queda listo después de guardarse. Se utiliza un archivo temporal y reemplazo atómico para conservar la copia anterior si falla la escritura. La descarga persiste entre reinicios.
-4. **Fallo de red, respuesta o almacenamiento:** se informa el problema y se ofrece **Reintentar descarga**. Mientras siga habiendo internet y no exista copia válida, el paso continúa siendo obligatorio; no hay botón para continuar sin descargar.
-5. **Entrada sin internet y sin descarga:** se permite continuar con el mapa básico incluido, indicando que falta preparar la copia offline. No se afirma que se haya completado la descarga.
-6. **Al recuperar internet:** la app inicia automáticamente la preparación pendiente, sin exigir volver a entrar al mapa. Si ya existe una descarga válida, no repite consultas automáticas al navegar, reconectar o reiniciar el proceso.
-7. **Actualización posterior:** el mapa ofrece **Actualizar** cuando hay copia lista e internet. Consulta datos frescos y los persiste. No hay controles de descarga inicial opcional ni de borrado en la interfaz; no hay refresco periódico garantizado.
+1. Abre **Mapa y mi posición**. La app lee el mapa y su red peatonal del APK. No hay descargas, caché remota ni controles para actualizar cartografía desde la app.
+2. Concede ubicación precisa y espera una señal reciente o elige manualmente un origen para consultar una ruta. Toca un refugio para seleccionarlo; si no lo haces, la selección automática usa la menor distancia **en línea recta**, no la menor distancia por calles.
+3. La ruta se dibuja como línea continua sobre las vías del mapa. Abre **Pasos** para leer las indicaciones; desde allí **Guiar en AR** mantiene el mismo refugio y usa el GPS real. El radar comparte el destino y muestra el siguiente paso; su gráfico conserva las distancias en línea recta como referencia.
+4. Con GPS se recalcula al recibir nuevas coordenadas, incluso si te apartas del recorrido. Si falta precisión, cobertura o una conexión peatonal entre los puntos, no se presenta una línea recta como ruta.
 
-El indicador de internet requiere las capacidades Android `INTERNET` y `VALIDATED`, no solo una red conectada. Esa validación no garantiza que Overpass sea alcanzable; un portal cautivo sin validar no debe contarse como internet disponible. La preparación pertenece a la raíz de la app, no a la visita al mapa: cambiar de pantalla no debe interrumpirla. No es un servicio de descarga en segundo plano garantizado si Android termina el proceso.
+### Origen, cobertura y licencia del mapa
 
-Se conserva el último mapa válido ante errores DNS, TLS, HTTP (incluido 429), timeout o respuesta inválida. El cliente limita conexión a **10 s**, lectura a **45 s** y operación de red a **55 s**; la consulta declara 40 s de timeout de servidor. No son un SLA ni un límite de todo el procesamiento. La cancelación se propaga y libera los indicadores de actividad; una operación de plataforma puede tardar en terminar internamente. Un mutex serializa la preparación completa: si se reconecta durante un guardado cancelado, el nuevo intento espera al `finally` anterior y revalida la copia antes de continuar. Un test controlado cubre esta carrera para evitar que el bloqueo de preparación quede atascado; no sustituye la prueba de conectividad en dispositivo.
+El extracto precargado cubre una **zona fija de Ciudad del Carmen**, 18.610–18.690 N y 91.880–91.740 O. Conserva geometría, identificadores de nodo, nombres, accesos peatonales y barreras seleccionadas. La app conecta vías por nodos compartidos, no por intersecciones visuales, y usa Dijkstra para calcular el recorrido por distancia. El mapa se dibuja con Compose Canvas, sin teselas. La posición y el refugio se ajustan a tramos cercanos; el último punto de la ruta puede no coincidir con la entrada.
 
-### Origen, costo, licencia y privacidad del mapa
-
-La petición HTTPS POST se dirige a `https://overpass-api.de/api/interpreter` y consulta una **zona fija de Carmen**, aproximadamente 18.610–18.690 N y 91.880–91.740 O: vialidades `trunk`, `primary`, `secondary`, `tertiary`, `residential`, costa y agua. El mapa se dibuja localmente con Compose Canvas y proyección equirectangular, sin teselas, Google Maps ni Nominatim en ejecución.
-
-- **Privacidad:** no se envían coordenadas GPS del usuario ni imágenes de cámara a Overpass. La conexión sí expone la IP al servidor. Los proveedores de ubicación Android funcionan de forma independiente.
-- **Consumo:** la descarga obligatoria y las actualizaciones usan red y almacenamiento; pueden consumir datos móviles. No se ha medido el consumo actual ni se promete un tamaño fijo.
-- **Costo actual:** la integración pública no configura facturación ni clave de pago; no hay una tarifa por consulta configurada en la app. Esto no significa acceso ilimitado o garantizado.
+- **Privacidad:** CarmenAR no realiza peticiones de red ni envía coordenadas GPS o imágenes de cámara. Los proveedores de ubicación de Android son independientes.
 - **Licencia:** conservar **© OpenStreetMap contributors · ODbL** y cumplir [ODbL 1.0](https://www.openstreetmap.org/copyright), incluidas las condiciones aplicables a bases derivadas.
-- **Producción:** el servidor público Overpass tiene cuotas y no es un backend garantizado para distribución masiva. Antes de publicar, revisar su [política de recursos compartidos](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) y planificar extractos/caché propios, alojamiento o un proveedor; pueden tener costos. La descarga obligatoria no elimina esta limitación.
+- **Actualización del extracto:** solo durante el desarrollo, usar [`tools/Import-CarmenMap.ps1`](tools/Import-CarmenMap.ps1), revisar el asset y generar otro APK. El script admite `-SourceFile` con la respuesta JSON de Overpass, o consulta la zona fija cuando no se proporciona el archivo. No forma parte del APK.
 
 ## Ubicación real y seguimiento del mapa
 
@@ -72,11 +63,11 @@ Con permiso preciso o aproximado y proveedores activos, `LocationSensor` recibe 
 
 ### Origen de distancias y destino
 
-**Un fix utilizable es el origen real de los cálculos, también fuera de Carmen.** El radio de cobertura del catálogo (80 km) sirve para advertir sus límites; no sustituye la ubicación por una colonia ni recentra artificialmente a la persona en Carmen. Estar lejos no amplía el catálogo: el más cercano sigue siendo uno de los refugios locales y puede estar a gran distancia.
+**El GPS conserva tu posición real aunque estés fuera de Carmen**, pero la guía y el mapa no se amplían a otra ciudad. Fuera del extracto no se genera una ruta ni se muestra un refugio como destino automático de Inicio.
 
 Inicio/AR no eligen un refugio actual hasta disponer de un fix utilizable. El mapa también espera ese fix para selección automática, distancia y dirección reales; sin él permite consultar manualmente el catálogo sin presentar sus distancias como actuales. **Matiz de las fuentes revisadas:** radar y listado todavía reciben un ranking desde una colonia cuando falta un fix utilizable y lo avisan como demostración. No debe confundirse con cercanía a la persona. No hay selector de escenario/colonia en el nuevo Inicio.
 
-Mapa y radar permiten consulta manual de un refugio y retorno con **Automático**; consultar otro destino allí no cambia el automático de Inicio/AR. Todas las distancias y flechas son geométricas, no navegación vial, ni confirman accesibilidad o apertura.
+Mapa y radar comparten la selección de refugio para la guía. Inicio y las fichas conservan la distancia en línea recta como referencia. La guía en vivo requiere el permiso preciso y una lectura de hasta 30 segundos, con margen reportado de hasta 60 m; si supera los 35 m, muestra un aviso de estimación. Una lectura utilizable pero menos fiable puede usarse para una vista previa, al igual que un punto manual. **Actualizar GPS** solicita una nueva lectura sin internet ni descartar el marcador actual.
 
 ### Controles y marcador
 
@@ -90,33 +81,29 @@ La brújula usa vector de rotación o acelerómetro/magnetómetro de respaldo y 
 
 ## Realidad aumentada: orientación y cotas
 
-Requiere equipo compatible con ARCore, permiso de cámara y Servicios de Google Play para RA preparados. La comprobación es asíncrona; instalación/actualización puede necesitar internet. Si AR no está disponible se ofrece brújula y siguen disponibles las vistas 2D. No se garantiza la primera apertura AR offline en un equipo no preparado.
+Requiere equipo compatible con ARCore, permiso de cámara y Servicios de Google Play para RA previamente instalados y compatibles. La app solo comprueba el paquete instalado y abre la sesión local; no inicia la instalación ni la actualización. El mapa, las rutas y la brújula no dependen de ARCore.
 
 1. Usar un lugar seguro, con buena luz y piso con textura; evitar imanes, metales y superficies reflectantes. No probar en una contingencia real.
 2. Mirar al horizonte y mantener cámara/brújula quietas al menos **1,2 s**, dentro de una ventana de **3°**. Movimiento o pérdida de condiciones reinicia la espera. Mirar verticalmente al suelo/cielo impide calibrar un azimut estable.
-3. Apuntar la mira central al **piso real**, no a una mesa, y pulsar **Fijar suelo** cuando esté habilitado. No se fija por toque genérico ni automáticamente. ARCore detecta un plano horizontal, no reconoce semánticamente que sea el suelo.
-4. Se generan dos flechas de **25 × 25 cm** cada una, cerca del suelo, y una regla corta de **1 m** con líneas de cota a **0, 0,5 y 1 m respecto al plano elegido**. Son dimensiones nominales de la geometría, pendientes de medición física; no crecen con la distancia GPS al refugio.
-5. Las cotas **no son nivel del mar, agua medida, tirante ni predicción de inundación**. No hay volumen azul, superficie de agua ni controles de altura. La geometría se construye con `TubeNode` y nodos de transformación, sin modelos 3D externos ni rótulos 3D gigantes.
-6. El HUD de alto contraste sobre la cámara muestra nombre completo del refugio, distancia en línea recta, rumbo, instrucción de giro y estado de tracking. El panel tiene desplazamiento vertical y no limita el nombre con elipsis; la lectura con fuente grande, poca luz y pantallas pequeñas aún debe comprobarse físicamente.
-7. **Reubicar suelo** retira el anclaje para fijarlo otra vez; **Recalibrar rumbo** reinicia la orientación mirando al horizonte. Son acciones distintas. Sin destino o rumbo calibrado no aparecen flechas direccionales; las cotas no requieren un destino.
-8. Ante falta de luz, pocas referencias, movimiento excesivo o cámara ocupada, seguir los avisos. La geometría se oculta si cámara/ancla pierden tracking o hay error de sesión. Una sesión nueva reinicia ancla y norte; limpiar un aviso al reanudar no certifica recuperación.
+3. La flecha 3D se genera con un cuerpo rectangular y una punta piramidal de colores contrastantes. Su posición sigue el encuadre de la cámara a 1,65 m, incluso al inclinar el teléfono después de calibrar. Su rotación se suaviza en las coordenadas del mundo para indicar el siguiente tramo. Solo la regla depende del plano detectado.
+4. La flecha de la interfaz y el panel muestran el siguiente paso, distancia restante y orientación del teléfono. Sin ruta, calibración o seguimiento de cámara no se muestra la flecha 3D.
+5. **Fijar/Reubicar suelo** ajusta el plano de la regla de **1 m**, cuyas referencias son **0, 0,5 y 1 m**. No representan nivel del mar ni agua. La flecha puede mostrarse aunque no haya un plano de suelo; **Recalibrar rumbo** vuelve a alinear la vista con la brújula.
 
 Escala percibida, estabilidad, rumbo, contraste, recuperación de sesión y legibilidad **siguen pendientes de validación en dispositivo**.
 
 ## Arquitectura y compilación
 
 ```text
-Android: cámara/ARCore + LocationManager GPS/red + brújula + conectividad validada
+Android: cámara/ARCore + LocationManager GPS/red + brújula
   ↓
 data/: DatasetRepository → catálogo JSON local
-       MapRepository → copia privada válida / asset / Overpass para preparar o actualizar
+       MapRepository → asset con calles y topología peatonal
   ↓
-domain/: GeoUtils, ShelterLocator, CarmenCoverage, LocationFixPolicy
+domain/: GeoUtils, ShelterLocator, CarmenCoverage, LocationFixPolicy, WalkingGraph
          ArAlignment, ArSignLayout (geometría pequeña de escala fija)
   ↓
-ui/: CarmenApp → preparación offline al entrar y al recuperar internet
+ui/: CarmenApp → selección compartida y recálculo local con WalkingNavigation
      HomeScreen, MapScreen (Canvas), radar, refugios y ArScreen (ARSceneView)
-     MapaEstado → validación local, descarga persistente, errores y cancelación
 ```
 
 `RiskEngine`, sus pruebas y los escenarios del JSON permanecen como compatibilidad histórica; no son el motor de Inicio/AR actuales.
@@ -139,17 +126,17 @@ Con JDK 21 y SDK 37 configurados, desde la raíz en PowerShell:
 .\gradlew.bat :app:assembleRelease --offline --no-daemon
 ```
 
-`--offline` requiere Gradle y dependencias en caché; la primera preparación puede necesitar internet. Ejecución final realizada por el agente: **`BUILD SUCCESSFUL`, 117 pruebas sin fallos, errores ni omitidas**. Véase el comando exacto y el resultado confirmado de Lint en [VALIDACION.md](docs/VALIDACION.md). Las pruebas con conexiones simuladas no validan Overpass real ni hardware.
+`--offline` es una opción de compilación que requiere Gradle y dependencias en caché; no cambia el funcionamiento offline del APK. Los resultados históricos se conservan en [VALIDACION.md](docs/VALIDACION.md). Queda pendiente comprobar el primer uso en modo avión, el GPS y la cámara en dispositivo.
 
 APK esperados tras build exitoso: `app/build/outputs/apk/debug/app-debug.apk` y `app/build/outputs/apk/release/app-release.apk`. Identificadores: `mx.unacar.carmenaar.debug` y `mx.unacar.carmenaar`. **Release usa firma debug del entorno**, no firma de producción gestionada.
 
-Permisos: cámara para AR; ubicación precisa/aproximada con consentimiento; `INTERNET` y `ACCESS_NETWORK_STATE` para cartografía/conectividad. Hardware AR/cámara/GPS opcional y sin permiso de ubicación de fondo. Comprobar también el manifiesto fusionado de la variante.
+Permisos: cámara para AR y ubicación precisa/aproximada con consentimiento. El manifiesto elimina `INTERNET` y `ACCESS_NETWORK_STATE`, incluso si una dependencia los declara. No se solicita ubicación de fondo.
 
-El objetivo académico de APK **< 15 MB** no está revalidado. Los tamaños previos de 33,20 MB debug y 11,24 MB release ARM64 son históricos, no mediciones de estos cambios.
+El límite original de 15 MB ya no es un requisito. El mapa comprimido viaja dentro del APK.
 
 ## Límites y pendientes
 
-- Validar primero preparación offline, GPS en movimiento, permisos, gestos, cotas/flechas y legibilidad con el [protocolo manual](docs/VALIDACION.md).
+- Validar el primer uso en modo avión: abrir el mapa, consultar una ruta desde un punto elegido y luego comprobar el GPS, las cotas y la flecha en un dispositivo compatible. El [protocolo histórico](docs/VALIDACION.md) documenta versiones anteriores.
 - Validar sedes, coordenadas, capacidad, accesibilidad y operación con Protección Civil. El catálogo y la cartografía pueden estar desactualizados.
-- No hay rutas peatonales seguras, detección de calles anegadas ni cobertura de refugios fuera de Carmen.
+- La ruta no modela restricciones condicionales, rampas o accesibilidad universal, ni infiere pasos o aceras que falten en el mapa. No detecta calles anegadas ni cubre refugios fuera de Carmen.
 - Medir tamaño, rendimiento, batería, datos móviles, escala AR y precisión antes de afirmar resultados; resolver firma y distribución cartográfica antes de producción.

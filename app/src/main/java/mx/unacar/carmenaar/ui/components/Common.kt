@@ -228,10 +228,17 @@ fun BearingArrow(
     }
 }
 
-/** Insignia del estado de conexion: datos en linea u operacion sin conexion. */
+/** Describe la disponibilidad de la ubicación del dispositivo, no la red de internet. */
 @Composable
-fun ConexionBadge(enLinea: Boolean, modifier: Modifier = Modifier) {
-    val color = if (enLinea) CarmenPrimary else CarmenAccent
+fun GpsBadge(ubicacion: mx.unacar.carmenaar.sensors.DeviceLocation, modifier: Modifier = Modifier) {
+    val (etiqueta, color) = when {
+        ubicacion.hasFix && ubicacion.permissionGranted && ubicacion.providersEnabled != false &&
+            !ubicacion.isStale -> "GPS · Conectado" to CarmenAccent
+        ubicacion.permissionGranted && ubicacion.providersEnabled != false &&
+            ubicacion.isListening && !ubicacion.acquisitionTimedOut && !ubicacion.isStale ->
+            "Buscando GPS" to CarmenPrimary
+        else -> "GPS · Sin conexión" to CarmenTextDim
+    }
     Row(
         modifier = modifier
             .background(color.copy(alpha = 0.12f), CircleShape)
@@ -246,7 +253,7 @@ fun ConexionBadge(enLinea: Boolean, modifier: Modifier = Modifier) {
                 .background(color, CircleShape),
         )
         Text(
-            text = if (enLinea) "EN LÍNEA" else "OFFLINE",
+            text = etiqueta,
             style = MaterialTheme.typography.labelSmall,
             color = color,
             fontWeight = FontWeight.Bold,

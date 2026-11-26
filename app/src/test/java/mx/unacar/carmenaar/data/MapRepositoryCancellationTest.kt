@@ -1,5 +1,7 @@
 package mx.unacar.carmenaar.data
 
+import mx.unacar.carmenaar.data.LegacyMapRepository as MapRepository
+
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException

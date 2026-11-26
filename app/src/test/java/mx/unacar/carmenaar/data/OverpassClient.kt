@@ -14,6 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * Cliente histórico, preservado solo para las pruebas del flujo anterior.
  * Descarga vialidades, costa y cuerpos de agua desde la API Overpass de
  * OpenStreetMap y los convierte al mismo formato JSON del extracto incluido
  * en `assets/mapa_carmen.json`, para reutilizar `MapRepository.parse`.
@@ -21,20 +22,32 @@ import org.json.JSONObject
 object OverpassClient {
 
     const val ENDPOINT = "https://overpass-api.de/api/interpreter"
+    private const val ENDPOINT_ALTERNO = "https://overpass.openstreetmap.fr/api/interpreter"
 
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 45_000
     private const val TOTAL_TIMEOUT_MS = 55_000L
-    private val CLASES_VIALIDAD = setOf("trunk", "primary", "secondary", "tertiary", "residential")
+    private const val CLASES = "motorway|trunk|primary|secondary|tertiary|unclassified|residential|" +
+        "living_street|service|pedestrian|footway|path|steps|track|cycleway|trunk_link|" +
+        "primary_link|secondary_link|tertiary_link"
+    private val clasesVialidad = CLASES.split('|').toSet()
+    private val accesosRestringidos = setOf("no", "private", "customers", "permit", "use_sidepath")
 
     suspend fun descargarMapa(base: MapaMeta): String {
         val bbox = "${base.minLat},${base.minLon},${base.maxLat},${base.maxLon}"
-        val consulta = "[out:json][timeout:40];(" +
-            "way[highway~\"^(trunk|primary|secondary|tertiary|residential)$\"]($bbox);" +
+        val consulta = "[out:json][timeout:40];" +
+            "way[highway~\"^($CLASES)$\"]($bbox)->.roads;(" +
+            ".roads;" +
             "way[natural=coastline]($bbox);" +
             "way[natural=water]($bbox);" +
-            ");out geom;"
-        return convertir(post(consulta), base)
+            ");out geom;node(w.roads)[barrier];out body;"
+        val respuesta = try {
+            post(consulta)
+        } catch (error: IOException) {
+            if (error is ErrorHttpMapa && error.codigo !in 500..599) throw error
+            post(consulta, URL(ENDPOINT_ALTERNO).openConnection() as HttpURLConnection)
+        }
+        return convertir(respuesta, base, exigirRed = true)
     }
 
     internal suspend fun post(
@@ -68,7 +81,17 @@ object OverpassClient {
                     }
                     val codigo = conexion.responseCode
                     if (codigo != HttpURLConnection.HTTP_OK) throw ErrorHttpMapa(codigo)
-                    val raw = conexion.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val raw = conexion.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        val text = StringBuilder()
+                        val buffer = CharArray(8192)
+                        while (true) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            if (text.length + count > 16_000_000) throw IOException("El mapa excede el tamaño permitido")
+                            text.append(buffer, 0, count)
+                        }
+                        text.toString()
+                    }
                     continuacion.resumeWith(Result.success(raw))
                 } catch (error: Exception) {
                     continuacion.resumeWith(Result.failure(error))
@@ -79,36 +102,56 @@ object OverpassClient {
         }
     } ?: throw SocketTimeoutException("La consulta del mapa superó el límite de 55 segundos")
 
-    internal fun convertir(respuesta: String, base: MapaMeta): String {
+    internal fun convertir(respuesta: String, base: MapaMeta, exigirRed: Boolean = false): String {
         val root = JSONObject(respuesta)
         require(!root.has("remark")) { "Overpass devolvió un error o una respuesta incompleta" }
         val elementos = root.getJSONArray("elements")
         val calles = JSONArray()
         val costa = JSONArray()
         val agua = JSONArray()
+        val barreras = JSONArray()
+        var tieneRed = false
 
         for (i in 0 until elementos.length()) {
             val way = elementos.getJSONObject(i)
-            val geometria = way.optJSONArray("geometry") ?: continue
             val tags = way.optJSONObject("tags") ?: continue
+            if (way.optString("type") == "node") {
+                val bloquea = tags.optString("foot") in accesosRestringidos ||
+                    (tags.optString("foot").isBlank() &&
+                        (tags.optString("access") in accesosRestringidos ||
+                            tags.optString("barrier") in setOf("wall", "fence", "block", "chain", "gate", "lift_gate")))
+                if (bloquea) barreras.put(way.getLong("id"))
+                continue
+            }
+            val geometria = way.optJSONArray("geometry") ?: continue
             val puntos = JSONArray()
             for (j in 0 until geometria.length()) {
-                val nodo = geometria.optJSONObject(j) ?: continue
+                val nodo = geometria.getJSONObject(j)
                 puntos.put(
                     JSONArray()
-                        .put(redondear(nodo.getDouble("lat")))
-                        .put(redondear(nodo.getDouble("lon"))),
+                        .put(nodo.getDouble("lat"))
+                        .put(nodo.getDouble("lon")),
                 )
             }
             when {
-                tags.optString("highway") in CLASES_VIALIDAD ->
-                    calles.put(JSONObject().put("c", tags.getString("highway")).put("p", puntos))
+                tags.optString("highway") in clasesVialidad -> {
+                    val ids = way.optJSONArray("nodes")
+                    val sentido = sentidoPeatonal(tags)
+                    val calle = JSONObject().put("c", tags.getString("highway")).put("p", puntos)
+                        .put("nombre", tags.optString("name")).put("pie", sentido)
+                    if (ids != null && ids.length() == puntos.length()) {
+                        calle.put("n", ids)
+                        if (ids.length() >= 2 && sentido != 2) tieneRed = true
+                    }
+                    calles.put(calle)
+                }
 
                 tags.optString("natural") == "coastline" -> costa.put(puntos)
                 tags.optString("natural") == "water" -> agua.put(puntos)
             }
         }
 
+        require(!exigirRed || tieneRed) { "La descarga no incluye una red peatonal" }
         val meta = JSONObject()
             .put("fuente", "OpenStreetMap (Overpass API)")
             .put("atribucion", "\u00A9 OpenStreetMap contributors")
@@ -126,10 +169,29 @@ object OverpassClient {
             .put("calles", calles)
             .put("costa", costa)
             .put("agua", agua)
+            .put("barreras", barreras)
             .toString()
     }
 
-    private fun redondear(valor: Double): Double = Math.round(valor * 100_000.0) / 100_000.0
+    private fun sentidoPeatonal(tags: JSONObject): Int {
+        val pie = tags.optString("foot")
+        val clase = tags.optString("highway")
+        if (pie in accesosRestringidos || tags.optString("area") == "yes" ||
+            tags.optString("motorroad") == "yes" || clase == "motorway" ||
+            ((pie.isBlank() || pie == "unknown") &&
+                (tags.optString("access") in accesosRestringidos ||
+                    clase in setOf("trunk", "trunk_link", "cycleway")))
+        ) return 2
+        val sentido = tags.optString("oneway:foot")
+        val avance = sentido != "-1" && tags.optString("foot:forward") !in accesosRestringidos
+        val regreso = sentido !in setOf("yes", "1", "true") && tags.optString("foot:backward") !in accesosRestringidos
+        return when {
+            avance && regreso -> 0
+            avance -> 1
+            regreso -> -1
+            else -> 2
+        }
+    }
 }
 
 internal class ErrorHttpMapa(val codigo: Int) : IOException("El servidor respondió HTTP $codigo")
