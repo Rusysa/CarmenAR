@@ -23,13 +23,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,18 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.google.ar.core.Anchor
 import com.google.ar.core.Config
-import com.google.ar.core.Plane
-import com.google.ar.core.Pose
 import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
 import io.github.sceneview.ar.ARSceneView
@@ -64,7 +59,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import mx.unacar.carmenaar.domain.ArAlignment
 import mx.unacar.carmenaar.domain.ArHeadingCalibration
-import mx.unacar.carmenaar.domain.ArSignLayout
 import mx.unacar.carmenaar.domain.GeoUtils
 import mx.unacar.carmenaar.domain.RefugioCercano
 
@@ -77,6 +71,8 @@ internal fun ArScreen(
     cercano: RefugioCercano?,
     guia: GuiaPeatonal,
     heading: Float?,
+    asistenteActivado: Boolean,
+    contextoAsistente: String,
     onActualizarUbicacion: () -> Unit,
     onSolicitarUbicacion: (() -> Unit)?,
     onBack: () -> Unit,
@@ -92,7 +88,7 @@ internal fun ArScreen(
     }
     var posicionFlecha by remember { mutableStateOf<Position?>(null) }
     var giroFlecha by remember { mutableStateOf<Float?>(null) }
-    // Posición en el campo visual, no en el plano del suelo. -Z apunta hacia la imagen.
+    // Posición en el campo visual; no requiere detectar ni fijar el suelo.
     val centroVisual = remember { floatArrayOf(0f, -0.24f, -1.65f) }
     val centroMundo = remember { FloatArray(3) }
     val rutaEnVivo = guia.ruta.takeIf { guia.enVivo }
@@ -102,23 +98,17 @@ internal fun ArScreen(
     val pasoActual = if (guia.ruta != null && !guia.enVivo) {
         guia.avisoUbicacion ?: "Usa el GPS para seguir la ruta en vivo."
     } else guia.indicacionActual()
-    var anchor by remember { mutableStateOf<Anchor?>(null) }
     val calibracion = remember { ArHeadingCalibration() }
     var norteAr by remember { mutableStateOf<Float?>(null) }
     var calibrarSolicitado by remember { mutableStateOf(true) }
-    var colocarSolicitado by remember { mutableStateOf(false) }
-    var autoColocado by remember { mutableStateOf(false) }
-    var sueloEnMira by remember { mutableStateOf(false) }
     var tracking by remember { mutableStateOf(TrackingState.PAUSED) }
-    var trackingAncla by remember { mutableStateOf(TrackingState.PAUSED) }
     var falloTracking by remember { mutableStateOf<TrackingFailureReason?>(null) }
     var errorSesion by remember { mutableStateOf<String?>(null) }
-    var errorSuelo by remember { mutableStateOf<String?>(null) }
     var puedeCalibrar by remember { mutableStateOf(false) }
-    var viewSize by remember { mutableStateOf(IntSize.Zero) }
 
     // Control de menú compactado dentro de la vista de cámara
     var panelCompacto by remember { mutableStateOf(true) }
+    var asistenteAbierto by remember { mutableStateOf(false) }
 
     val view = LocalView.current
     DisposableEffect(view) {
@@ -130,43 +120,35 @@ internal fun ArScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val panelMaxHeight = maxHeight * 0.48f
         ARSceneView(
-            modifier = Modifier.fillMaxSize().onSizeChanged { viewSize = it },
+            modifier = Modifier.fillMaxSize(),
             engine = engine,
             // CarmenApp concede cámara. ARSceneView no busca ni instala servicios en red.
             permissionHandler = null,
             arCoreAvailabilityOverlay = null,
             materialLoader = materialLoader,
             cameraNode = cameraNode,
-            planeRenderer = anchor == null,
-            planeFindingMode = Config.PlaneFindingMode.HORIZONTAL,
+            planeRenderer = false,
+            planeFindingMode = Config.PlaneFindingMode.DISABLED,
             onSessionCreated = {
-                anchor = null
                 norteAr = null
                 posicionFlecha = null
                 giroFlecha = null
                 tracking = TrackingState.PAUSED
-                trackingAncla = TrackingState.PAUSED
                 falloTracking = null
                 puedeCalibrar = false
-                sueloEnMira = false
-                autoColocado = false
                 calibracion.reset()
                 calibrarSolicitado = true
-                colocarSolicitado = false
                 errorSesion = null
-                errorSuelo = null
             },
             onSessionResumed = { errorSesion = null },
             onSessionFailed = { error ->
-                colocarSolicitado = false
                 errorSesion = "No se pudo iniciar la cámara AR: ${error.message ?: error.javaClass.simpleName}. " +
                     "Se requiere un equipo compatible con Servicios de Google Play para RA ya preparados. " +
                     "El mapa y la brújula siguen disponibles sin conexión."
             },
             onTrackingFailureChanged = { falloTracking = it },
-            onSessionUpdated = { session, frame ->
+            onSessionUpdated = { _, frame ->
                 tracking = frame.camera.trackingState
-                trackingAncla = anchor?.trackingState ?: TrackingState.PAUSED
                 val ejeZ = frame.camera.pose.zAxis
                 val rumbo = headingActual?.takeIf { it.isFinite() }
                 puedeCalibrar = tracking == TrackingState.TRACKING && rumbo != null &&
@@ -181,33 +163,13 @@ internal fun ArScreen(
                         }
                     } else calibracion.reset()
                 }
-                if (anchor == null && tracking == TrackingState.TRACKING) {
-                    val hit = if (viewSize.width > 0 && viewSize.height > 0) {
-                        frame.hitTest(viewSize.width / 2f, viewSize.height / 2f).firstOrNull { result ->
-                            val plano = result.trackable
-                            plano is Plane && plano.trackingState == TrackingState.TRACKING &&
-                                plano.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
-                                plano.isPoseInPolygon(result.hitPose)
-                        }
-                    } else null
-                    sueloEnMira = hit != null
-                    if (colocarSolicitado || (!autoColocado && hit != null)) {
-                        colocarSolicitado = false
-                        autoColocado = true
-                        runCatching {
-                            hit?.hitPose?.let { session.createAnchor(Pose.makeTranslation(it.translation)) }
-                        }.onSuccess { anchor = it; errorSuelo = null }
-                            .onFailure { errorSuelo = "No se pudo fijar el suelo. Vuelve a usar «Fijar suelo»." }
-                    }
-                } else {
-                    sueloEnMira = false
-                    colocarSolicitado = false
-                }
                 val norte = norteAr
                 val rumboPeatonal = rumboRutaActual
                 if (tracking == TrackingState.TRACKING && norte != null && !calibrarSolicitado &&
                     rumboPeatonal != null
                 ) {
+                    // La pose orientada al display compensa el giro físico del teléfono
+                    // y mantiene el indicador dentro del encuadre también en horizontal.
                     frame.camera.displayOrientedPose.transformPoint(centroVisual, 0, centroMundo, 0)
                     posicionFlecha = Position(centroMundo[0], centroMundo[1], centroMundo[2])
                     val objetivo = ArAlignment.targetRotation(norte, rumboPeatonal)
@@ -248,18 +210,6 @@ internal fun ArScreen(
             }
         }
 
-        if (anchor == null && errorSesion == null) {
-            Box(
-                modifier = Modifier.align(Alignment.Center)
-                    .background(HudBackground, RoundedCornerShape(4.dp))
-                    .padding(4.dp)
-                    .semantics { contentDescription = if (sueloEnMira) "Suelo detectado en la mira" else "Mira de selección del suelo" },
-            ) {
-                Text("+", color = if (sueloEnMira) ArrowColor else Color.White,
-                    style = MaterialTheme.typography.titleLarge)
-            }
-        }
-
         Button(
             onClick = onBack,
             modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp),
@@ -277,6 +227,29 @@ internal fun ArScreen(
                     .padding(top = 12.dp, start = 88.dp, end = 12.dp)
                     .fillMaxWidth(),
             )
+        }
+        if (asistenteActivado) {
+            OutlinedButton(
+                onClick = { asistenteAbierto = true },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(
+                        top = if (rumboRuta != null && heading != null) 86.dp else 12.dp,
+                        end = 12.dp,
+                    )
+                    .semantics { contentDescription = "Preguntar al asistente por voz" },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ArrowColor),
+            ) {
+                Text("🎙")
+            }
+            if (asistenteAbierto) {
+                GemmaAssistantScreen(
+                    routeContext = contextoAsistente,
+                    onBack = { asistenteAbierto = false },
+                    autoListen = true,
+                )
+            }
         }
 
         // Panel inferior compactable dentro de la propia vista de cámara
@@ -322,7 +295,7 @@ internal fun ArScreen(
                     }
                     TextButton(
                         onClick = { panelCompacto = false },
-                        colors = ButtonDefaults.textButtonColors(contentColor = ReferenceColor),
+                        colors = ButtonDefaults.textButtonColors(contentColor = ArrowColor),
                     ) {
                         Text("Opciones ▲")
                     }
@@ -344,7 +317,7 @@ internal fun ArScreen(
                         )
                         TextButton(
                             onClick = { panelCompacto = true },
-                            colors = ButtonDefaults.textButtonColors(contentColor = ReferenceColor),
+                            colors = ButtonDefaults.textButtonColors(contentColor = ArrowColor),
                         ) {
                             Text("Compactar ▼")
                         }
@@ -363,30 +336,16 @@ internal fun ArScreen(
                         text = when {
                             errorSesion != null -> errorSesion!!
                             tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
-                            errorSuelo != null -> errorSuelo!!
-                            anchor != null && trackingAncla == TrackingState.STOPPED -> "Se perdió el ancla. Pulsa Reubicar suelo."
-                            anchor != null && trackingAncla != TrackingState.TRACKING -> "Recuperando el seguimiento del suelo. Muévete despacio con buena luz."
-                            anchor != null -> "Suelo fijado."
-                            sueloEnMira -> "Suelo detectado. Comprueba que sea el piso y pulsa Fijar suelo."
-                            else -> "Apunta la mira al piso, no a una mesa. Muévete lentamente con buena luz hasta detectar el suelo."
+                            norteAr != null && !calibrarSolicitado -> "Rumbo AR calibrado."
+                            heading == null -> "La brújula no está disponible; comprueba los sensores del dispositivo."
+                            else -> "Mantén el teléfono quieto un momento para alinear la flecha con la brújula."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Button(
-                        onClick = {
-                            if (anchor == null) colocarSolicitado = true else {
-                                anchor = null
-                                sueloEnMira = false
-                                colocarSolicitado = false
-                            }
-                        },
-                        enabled = errorSesion == null && (anchor != null || sueloEnMira),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (anchor == null) "Fijar suelo" else "Reubicar suelo") }
                     Text(
                         text = when {
-                            heading == null -> "Brújula no disponible: no se puede calibrar el rumbo AR."
-                            norteAr == null || calibrarSolicitado -> "Para calibrar, mira al horizonte y mantén el teléfono quieto al menos 1,2 s. Evita metales."
+                            heading == null -> "Brújula no disponible: no se puede alinear el rumbo AR."
+                            norteAr == null || calibrarSolicitado -> "Apunta hacia adelante y mantén el teléfono quieto al menos 1,2 s. Evita metales."
                             else -> "Rumbo AR calibrado. Recalibra si la dirección parece desviada."
                         },
                     )
@@ -398,7 +357,7 @@ internal fun ArScreen(
                         },
                         enabled = errorSesion == null && puedeCalibrar,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Recalibrar rumbo") }
+                    ) { Text(if (norteAr == null) "Alinear rumbo" else "Recalibrar rumbo") }
                     Text(
                         "La flecha 3D indica el rumbo del siguiente tramo peatonal del mapa. " +
                             "La ruta no detecta inundaciones ni cierres.",
@@ -411,12 +370,10 @@ internal fun ArScreen(
     }
 }
 
-private fun ArSignLayout.Point.toPosition() = Position(x, y, z)
-
 private fun trackingMensaje(motivo: TrackingFailureReason?): String = when (motivo) {
     TrackingFailureReason.INSUFFICIENT_LIGHT -> "Falta luz. Busca un lugar más iluminado."
     TrackingFailureReason.EXCESSIVE_MOTION -> "Mueve el teléfono más despacio."
-    TrackingFailureReason.INSUFFICIENT_FEATURES -> "Apunta a un suelo con textura, no liso ni reflectante."
+    TrackingFailureReason.INSUFFICIENT_FEATURES -> "Apunta a una zona con detalles y textura para recuperar el seguimiento."
     TrackingFailureReason.BAD_STATE -> "ARCore necesita recuperar el seguimiento. Reabre la vista si persiste."
     TrackingFailureReason.CAMERA_UNAVAILABLE -> "La cámara está ocupada. Cierra otras aplicaciones que la usen."
     else -> "Mueve lentamente el teléfono con buena luz para que ARCore reconozca el entorno."

@@ -45,7 +45,12 @@ fun AboutScreen(dataset: CarmenDataset, onBack: () -> Unit) {
             InfoCard("Mapa y licencia", "© OpenStreetMap contributors · ODbL 1.0\n\n" +
                 "La cartografía y la red peatonal se extraen de OpenStreetMap durante el desarrollo y se empaquetan con la app. " +
                 "Solo cubren Ciudad del Carmen. Se dibujan con Canvas, sin teselas remotas. " +
-                "La app no envía tu posición ni imágenes de cámara.\n\nhttps://www.openstreetmap.org/copyright")
+                "La app no envía tu posición ni imágenes de cámara. Si activas el asistente, se envían al proveedor " +
+                "seleccionado (Google AI Studio u OpenRouter) tu pregunta y la instrucción de ruta visible, pero no las coordenadas.\n\nhttps://www.openstreetmap.org/copyright")
+            InfoCard("Asistente opcional", "Puedes elegir Google AI Studio (Gemma) u OpenRouter (router gratuito o modelos de chat gratuitos disponibles) y se requiere Internet y una API key propia del proveedor. " +
+                "Las claves se cifran por separado en este dispositivo con Android Keystore. El catálogo gratuito, sus cupos y disponibilidad pueden cambiar. " +
+                "El reconocimiento puede depender del servicio de voz instalado; la respuesta usa la voz española disponible en el teléfono. Desactivar " +
+                "el asistente no afecta al mapa ni a las rutas offline.")
             InfoCard("Catálogo de refugios", "Fuente: ${dataset.meta.fuente}\n" +
                 "Versión: ${dataset.meta.version} · actualización: ${dataset.meta.fechaActualizacion}\n" +
                 "${dataset.refugios.size} sedes precargadas. No se actualizan en tiempo real. " +

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071713">
+    <meta
+      name="description"
+      content="CarmenAR: mapa offline y orientación peatonal hacia refugios de referencia en Ciudad del Carmen."
+    >
+    <title>CarmenAR — orientación peatonal</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#inicio" aria-label="CarmenAR, inicio">
+        <span class="brand-mark" aria-hidden="true">C</span>
+        <span>Carmen<span class="brand-light">AR</span></span>
+      </a>
+      <a
+        class="top-link"
+        href="https://github.com/Rusysa/CarmenAR"
+        target="_blank"
+        rel="noreferrer"
+      >Ver código <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main id="inicio">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="status-dot"></span> Ciudad del Carmen, Campeche</p>
+          <h1 id="hero-title">Encuentra el camino.<br><span>Muévete con orientación.</span></h1>
+          <p class="intro">
+            Un mapa peatonal precargado y orientación hacia refugios de referencia.
+            Lo esencial de CarmenAR funciona sin conexión a internet.
+          </p>
+          <div class="actions">
+            <a class="button button-primary" id="download-button"
+              href="https://github.com/Rusysa/CarmenAR/releases/latest"
+              target="_blank" rel="noreferrer">
+              <span id="download-label">Consultar último release</span>
+              <span class="button-arrow" aria-hidden="true">↓</span>
+            </a>
+            <a class="button button-secondary"
+              href="https://github.com/Rusysa/CarmenAR/releases/latest"
+              target="_blank" rel="noreferrer">Ver releases</a>
+          </div>
+          <p class="release-status" id="release-status" aria-live="polite">
+            Consultando la versión más reciente…
+          </p>
+        </div>
+
+        <div class="hero-art" aria-hidden="true">
+          <div class="orbit orbit-outer"></div>
+          <div class="orbit orbit-inner"></div>
+          <div class="map-grid"></div>
+          <div class="route route-back"></div>
+          <div class="route route-front"></div>
+          <div class="map-pin"><span></span></div>
+          <div class="art-label label-start"><i></i> TU UBICACIÓN</div>
+          <div class="art-label label-destination"><i></i> REFUGIO</div>
+          <div class="compass">
+            <span class="compass-n">N</span>
+            <span class="compass-arrow"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="features" aria-label="Características">
+        <article class="feature">
+          <span class="feature-number">01</span>
+          <h2>Disponible offline</h2>
+          <p>El mapa de Carmen, la red peatonal y los refugios vienen incluidos en la app.</p>
+        </article>
+        <article class="feature">
+          <span class="feature-number">02</span>
+          <h2>Orientación por calles</h2>
+          <p>Consulta tramos y giros calculados sobre la red peatonal local.</p>
+        </article>
+        <article class="feature">
+          <span class="feature-number">03</span>
+          <h2>AR y brújula</h2>
+          <p>Usa la cámara compatible o sigue la dirección desde la brújula.</p>
+        </article>
+      </section>
+
+      <section class="download-panel" aria-labelledby="download-title">
+        <div>
+          <p class="eyebrow">Instalación Android</p>
+          <h2 id="download-title">Prueba CarmenAR</h2>
+          <p id="version-line">El enlace siempre apunta al release más reciente de GitHub.</p>
+        </div>
+        <a class="text-link"
+          href="https://github.com/Rusysa/CarmenAR/releases/latest"
+          target="_blank" rel="noreferrer">
+          Abrir en GitHub <span aria-hidden="true">↗</span>
+        </a>
+      </section>
+
+      <aside class="notice">
+        <span class="notice-icon" aria-hidden="true">i</span>
+        <p>
+          CarmenAR es un prototipo. Los refugios son referencias y la ruta no confirma
+          que una sede esté abierta ni detecta inundaciones o cierres. Sigue las
+          indicaciones de Protección Civil.
+        </p>
+      </aside>
+    </main>
+
+    <footer>
+      <span>© CarmenAR · Proyecto de orientación peatonal</span>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+        Datos cartográficos © OpenStreetMap
+      </a>
+    </footer>
+  </body>
+</html>

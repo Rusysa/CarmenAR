@@ -93,6 +93,12 @@ private fun CarmenApp(
     val mapa = mapaResultado?.getOrNull()
 
     var pantalla by rememberSaveable { mutableStateOf(Pantalla.INICIO.name) }
+    var asistenteActivado by rememberSaveable {
+        mutableStateOf(
+            context.getSharedPreferences("carmen_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean("gemma_assistant_enabled", false),
+        )
+    }
 
     // Posición elegida por la persona en el mapa; tiene prioridad sobre el GPS.
     var manualLat by rememberSaveable { mutableStateOf<Double?>(null) }
@@ -232,6 +238,22 @@ private fun CarmenApp(
         gpsEnVivo = !origenManual && ubicacion.canGuideWalking,
         avisoUbicacion = if (origenManual) null else ubicacion.walkingLocationNotice,
     )
+    val contextoAsistente = buildString {
+        appendLine("Refugio seleccionado: ${destino?.refugio?.nombre ?: "ninguno"}.")
+        val ruta = guia.ruta
+        if (ruta == null) {
+            appendLine("No hay una ruta peatonal calculada. Estado: ${guia.mensaje}")
+        } else {
+            appendLine("Indicación actual: ${guia.indicacionActual()}")
+            if (!ruta.llegada) {
+                appendLine("Distancia restante por calles: ${GeoUtils.formatDistance(ruta.metros)}.")
+            }
+            ruta.pasos.getOrNull(1)?.let {
+                appendLine("Indicación posterior: ${it.indicacion}.")
+            }
+            appendLine(if (guia.enVivo) "Guía calculada con GPS." else "Ruta en vista previa, no es seguimiento GPS.")
+        }
+    }.trim()
 
     BackHandler(enabled = pantallaActual != Pantalla.INICIO) {
         pantalla = Pantalla.INICIO.name
@@ -242,6 +264,8 @@ private fun CarmenApp(
             cercano = destino,
             guia = guia,
             heading = heading,
+            asistenteActivado = asistenteActivado,
+            contextoAsistente = contextoAsistente,
             onActualizarUbicacion = { actualizarUbicacion() },
             onSolicitarUbicacion = if (!ubicacion.precisePermissionGranted) ({ solicitarUbicacion() }) else null,
             onBack = { pantalla = Pantalla.INICIO.name },
@@ -275,6 +299,12 @@ private fun CarmenApp(
                     onAbrirRadar = { pantalla = Pantalla.RADAR.name },
                     onAbrirRefugios = { pantalla = Pantalla.REFUGIOS.name },
                     onAbrirAcerca = { pantalla = Pantalla.ACERCA.name },
+                    asistenteActivado = asistenteActivado,
+                    onAsistenteActivadoChange = { activado ->
+                        asistenteActivado = activado
+                        context.getSharedPreferences("carmen_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("gemma_assistant_enabled", activado).apply()
+                    },
                     modoTema = modoTema,
                     onModoTemaChange = onModoTemaChange,
                 )

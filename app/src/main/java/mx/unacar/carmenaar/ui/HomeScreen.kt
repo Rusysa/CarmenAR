@@ -18,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +55,8 @@ fun HomeScreen(
     onAbrirRadar: () -> Unit,
     onAbrirRefugios: () -> Unit,
     onAbrirAcerca: () -> Unit,
+    asistenteActivado: Boolean,
+    onAsistenteActivadoChange: (Boolean) -> Unit,
     modoTema: ModoTema,
     onModoTemaChange: (ModoTema) -> Unit,
 ) {
@@ -168,6 +171,26 @@ fun HomeScreen(
             ModoTema.entries.forEach { modo ->
                 FilterChip(selected = modo == modoTema, onClick = { onModoTemaChange(modo) },
                     label = { Text(modo.etiqueta) })
+            }
+        }
+        CarmenCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("Función opcional")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Asistente Gemma", style = MaterialTheme.typography.titleMedium)
+                        Text("Actívalo para mostrar el micrófono dentro de la vista AR. Requiere Internet y una clave de AI Studio.",
+                            color = CarmenTextDim, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = asistenteActivado,
+                        onCheckedChange = onAsistenteActivadoChange,
+                    )
+                }
             }
         }
         TextButton(onClick = onAbrirAcerca) { Text("Fuentes y aviso importante") }
