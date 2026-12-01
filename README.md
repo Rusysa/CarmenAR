@@ -9,7 +9,6 @@ Prototipo Android de orientación peatonal hacia refugios de referencia en Ciuda
 La documentación del proyecto está centralizada en [`docs/`](docs/):
 
 - [Arquitectura técnica](docs/ARQUITECTURA.md): capas, datos, navegación, GPS, AR, IA, privacidad y stack.
-- [Guion para presentación técnica](docs/PRESENTACION_TECNICA.md): diapositivas, diagramas, fragmentos de código y propuesta de demostración.
 - [Guía de uso](docs/USO.md): recorrido, permisos, vistas, AR y asistente opcional.
 - [Contexto del proyecto](docs/PROYECTO.md): motivación académica y criterios futuros.
 - [Sitio web y releases](docs/WEB.md): despliegue estático en Vercel y descarga desde GitHub Releases.
