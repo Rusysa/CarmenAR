@@ -1,6 +1,12 @@
 package mx.unacar.carmenaar.domain
 
-/** Geometría local en metros; nunca se escala con la distancia GPS al refugio. */
+/**
+ * Geometría local en metros; nunca se escala con la distancia GPS al refugio.
+ *
+ * Nota: es el diseño anterior de la señal AR (flechas de líneas y regla de referencia). La
+ * flecha actual se arma con nodos de SceneView en `ui/ArScreen.kt` (`Flecha3d`); este objeto
+ * solo lo usan sus pruebas.
+ */
 object ArSignLayout {
     data class Point(val x: Float, val y: Float, val z: Float)
 

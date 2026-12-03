@@ -38,6 +38,9 @@ data class EvaluacionRiesgo(
  * El resultado se acota a [0.00, 3.00] m y se redondea a centimetros.
  * Sustituir esta funcion por el modelo oficial de Proteccion Civil/CONAGUA
  * es el siguiente paso antes de cualquier uso operativo.
+ *
+ * Nota: la interfaz actual ya no muestra tirantes ni niveles de riesgo (la app no simula
+ * inundaciones). Este módulo se conserva con sus pruebas para trabajo futuro.
  */
 object RiskEngine {
 

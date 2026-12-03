@@ -59,6 +59,10 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 
+/**
+ * Brújula/radar: dibuja los refugios alrededor del usuario según su distancia y rumbo en línea
+ * recta, girando con la brújula del teléfono. Muestra la indicación por calles si hay guía activa.
+ */
 @Composable
 internal fun RadarScreen(
     refugios: List<RefugioCercano>,
@@ -200,6 +204,7 @@ internal fun RadarScreen(
     }
 }
 
+/** Radar circular con anillos de distancia; cada refugio es un punto que se puede tocar. */
 @Composable
 private fun RadarCanvas(
     refugios: List<RefugioCercano>,
@@ -357,6 +362,7 @@ private fun RadarCanvas(
     }
 }
 
+/** Posición en pantalla de un refugio: ángulo = rumbo, radio proporcional a la distancia. */
 private fun puntoEnRadar(
     center: Offset,
     radius: Float,

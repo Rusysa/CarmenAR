@@ -9,8 +9,13 @@ data class RefugioCercano(
     val rumboGrados: Double,
 )
 
+/**
+ * Ordena los refugios por cercanía en **línea recta** (Haversine). La ruta por calles se
+ * calcula después, solo hacia el refugio elegido (ver `WalkingGraph`).
+ */
 object ShelterLocator {
 
+    /** Todos los refugios con su distancia y rumbo desde el punto, del más cercano al más lejano. */
     fun ordenar(
         latitud: Double,
         longitud: Double,
@@ -42,6 +47,7 @@ object ShelterLocator {
     ): RefugioCercano? = ordenados.firstOrNull { it.refugio.id == seleccionManualId }
         ?: ordenados.firstOrNull()
 
+    /** El refugio más cercano en línea recta, o `null` si el catálogo está vacío. */
     fun masCercano(
         latitud: Double,
         longitud: Double,

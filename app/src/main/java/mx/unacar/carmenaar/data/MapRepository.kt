@@ -7,8 +7,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** El mapa y la topología peatonal se leen únicamente del APK. */
+/**
+ * El mapa y la topología peatonal se leen únicamente del APK (`assets/mapa_carmen.json`).
+ * No hay descarga, caché ni base de datos: el archivo se lee entero una vez por sesión.
+ */
 class MapRepository(private val context: Context) {
+    /**
+     * Lee y valida el mapa en un hilo de E/S. Devuelve un fallo (en lugar de lanzar) si el
+     * archivo está dañado o no trae red peatonal, para que la UI muestre un aviso.
+     * La cancelación de la corrutina sí se propaga.
+     */
     suspend fun load(): Result<MapaCarmen> = withContext(Dispatchers.IO) {
         try {
             val mapa = context.assets.open(ASSET_NAME).bufferedReader(Charsets.UTF_8).use { parse(it.readText()) }
@@ -26,6 +34,13 @@ class MapRepository(private val context: Context) {
     companion object {
         const val ASSET_NAME = "mapa_carmen.json"
 
+        /**
+         * Convierte el JSON compacto del extracto en [MapaCarmen] usando `org.json` (incluido en
+         * Android). Comprueba límites, centro y coordenadas, y que cada vía tenga tantos ids de
+         * nodo como puntos. Descarta las vías cuyos puntos son todos iguales.
+         *
+         * @throws IllegalArgumentException si el archivo no es un mapa válido.
+         */
         fun parse(raw: String): MapaCarmen {
             val root = JSONObject(raw)
             val metaJson = root.getJSONObject("meta")

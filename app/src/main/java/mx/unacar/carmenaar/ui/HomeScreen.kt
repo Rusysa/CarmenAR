@@ -39,6 +39,11 @@ import mx.unacar.carmenaar.ui.theme.CarmenTextDim
 import mx.unacar.carmenaar.ui.theme.CarmenWarning
 import mx.unacar.carmenaar.ui.theme.ModoTema
 
+/**
+ * Pantalla de inicio: estado de la ubicación, aviso de nivel del mar, refugio más cercano con
+ * su dirección, guía por calles resumida y accesos a cámara AR, mapa, brújula y refugios.
+ * También tiene el interruptor del asistente y la elección de tema.
+ */
 @Composable
 internal fun HomeScreen(
     ubicacion: DeviceLocation,

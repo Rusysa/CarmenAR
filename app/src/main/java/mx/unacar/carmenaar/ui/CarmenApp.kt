@@ -53,6 +53,7 @@ import mx.unacar.carmenaar.ui.theme.CarmenTextDim
 
 private const val PREF_AVISO_NIVEL_MAR = "aviso_nivel_mar_aceptado"
 
+/** Pantallas de la app. Se guardan por nombre para sobrevivir a la rotación. */
 private enum class Pantalla {
     INICIO,
     MAPA,
@@ -62,6 +63,10 @@ private enum class Pantalla {
     AR,
 }
 
+/**
+ * Raíz de la interfaz: lee el catálogo de refugios incluido en el APK. Sin catálogo no hay
+ * nada que orientar, así que muestra un error en lugar de la app.
+ */
 @Composable
 fun CarmenAppRoot(
     modoTema: ModoTema,
@@ -83,6 +88,16 @@ fun CarmenAppRoot(
     )
 }
 
+/**
+ * Orquestador de la app: concentra el estado compartido y decide qué pantalla mostrar.
+ *
+ * - Carga el mapa ([MapRepository]) en segundo plano.
+ * - Escucha ubicación ([rememberDeviceLocation]) y brújula ([rememberCompassHeading]).
+ * - Elige el origen: punto elegido en el mapa > GPS utilizable > colonia de demostración.
+ * - Ordena los refugios por cercanía y fija el destino.
+ * - Calcula la guía por calles ([rememberGuiaPeatonal]) y la pasa a cada pantalla.
+ * - Gestiona permisos de ubicación y cámara, y el aviso de nivel del mar.
+ */
 @Composable
 private fun CarmenApp(
     dataset: CarmenDataset,
@@ -296,6 +311,10 @@ private fun CarmenApp(
                 manualLat = null
                 manualLon = null
             }) else null,
+            mapa = mapa,
+            // Solo una posición real (GPS o punto elegido): nunca la colonia de demostración.
+            origen = if (origenReal && !fueraDeArea) Coordenada(origenLat, origenLon) else null,
+            precisionM = if (origenManual) null else ubicacion.accuracyM,
             onBack = { pantalla = Pantalla.INICIO.name },
         )
 

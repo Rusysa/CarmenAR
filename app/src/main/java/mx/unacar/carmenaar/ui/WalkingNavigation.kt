@@ -17,6 +17,7 @@ import mx.unacar.carmenaar.domain.WalkingGraph
  * @property manual la ruta parte de un punto elegido en el mapa: indica dirección y giros
  * desde ese punto, pero no sigue a la persona mientras camina.
  * @property calleOrigen calle con nombre más cercana al origen, para orientarse sin GPS.
+ * @property calculando la ruta se está (re)calculando; la anterior puede seguir mostrándose.
  */
 internal data class GuiaPeatonal(
     val ruta: RutaPeatonal? = null,
@@ -25,11 +26,16 @@ internal data class GuiaPeatonal(
     val avisoUbicacion: String? = null,
     val manual: Boolean = false,
     val calleOrigen: String? = null,
+    val calculando: Boolean = false,
 )
 
 /** Hay dirección e instrucciones utilizables (GPS en vivo o punto elegido en el mapa). */
 internal val GuiaPeatonal.guiaActiva: Boolean get() = ruta != null && (enVivo || manual)
 
+/**
+ * Instrucción para mostrar ahora. Si el paso actual mide ≤ 45 m y le sigue un giro, anticipa:
+ * "En 30 m, gira a la derecha por…". Sin ruta devuelve el mensaje de estado.
+ */
 internal fun GuiaPeatonal.indicacionActual(): String {
     val recorrido = ruta ?: return mensaje
     if (recorrido.llegada) return recorrido.pasos.lastOrNull()?.indicacion.orEmpty()
@@ -49,8 +55,13 @@ internal fun GuiaPeatonal.origenDescripcion(): String? = when {
     else -> null
 }
 
+/** Grafo ya construido junto con el mapa del que salió, para no usar uno de otro mapa. */
 private class RedCargada(val mapa: MapaCarmen, val red: WalkingGraph)
+
+/** Lo que define una ruta, salvo el origen: si cambia, el cálculo anterior deja de valer. */
 private data class SolicitudRuta(val red: WalkingGraph, val destino: Refugio, val manual: Boolean)
+
+/** Resultado de un cálculo y el origen exacto con el que se hizo. */
 private data class CalculoRuta(
     val solicitud: SolicitudRuta,
     val origen: Coordenada,
@@ -61,6 +72,24 @@ private data class CalculoRuta(
 /** Un punto manual puede caer dentro de una manzana o un patio; se acepta más lejos de la red. */
 private const val MAX_AJUSTE_MANUAL_M = 400.0
 
+/**
+ * Un fix GPS de hasta ±60 m puede caer dentro de una manzana. Con 45 m la ruta solía faltar
+ * y solo quedaba la línea recta; el primer paso ya indica acercarse a la calle con seguridad.
+ */
+private const val MAX_AJUSTE_GPS_M = 120.0
+
+/**
+ * Calcula la guía por calles y la mantiene al día.
+ *
+ * El grafo se construye una vez por mapa y cada ruta se calcula en `Dispatchers.Default`, fuera
+ * del hilo de la interfaz. Al cambiar el origen (cada lectura GPS) se recalcula. Mientras
+ * tanto, con GPS se sigue mostrando la ruta anterior si el origen se movió menos de 15 m.
+ *
+ * @param origen punto de partida real (GPS o punto elegido); `null` si no hay.
+ * @param manual el origen es un punto elegido en el mapa, no el GPS.
+ * @param activo solo se calcula en las pantallas que muestran la guía.
+ * @param gpsEnVivo el GPS es lo bastante preciso y reciente para dar giros en vivo.
+ */
 @Composable
 internal fun rememberGuiaPeatonal(
     mapa: MapaCarmen?,
@@ -87,7 +116,7 @@ internal fun rememberGuiaPeatonal(
                 val nueva = solicitud.red.calcular(
                     origen,
                     Coordenada(solicitud.destino.lat, solicitud.destino.lon),
-                    maxAjusteOrigen = if (solicitud.manual) MAX_AJUSTE_MANUAL_M else 45.0,
+                    maxAjusteOrigen = if (solicitud.manual) MAX_AJUSTE_MANUAL_M else MAX_AJUSTE_GPS_M,
                 )
                 CalculoRuta(solicitud, origen, nueva, solicitud.red.calleCercana(origen)?.first)
             }
@@ -110,7 +139,9 @@ internal fun rememberGuiaPeatonal(
         origen != null && !red.contiene(origen) -> GuiaPeatonal(mensaje = "Tu punto está fuera de la cobertura de Ciudad del Carmen.")
         origen == null -> GuiaPeatonal(mensaje = avisoUbicacion ?: "Elige un punto de partida o activa el GPS.")
         destino == null -> GuiaPeatonal(mensaje = "Selecciona un refugio para ver la ruta.")
-        actual == null -> GuiaPeatonal(mensaje = "Calculando ruta peatonal…", avisoUbicacion = avisoUbicacion, manual = manual)
+        actual == null -> GuiaPeatonal(
+            mensaje = "Calculando ruta peatonal…", avisoUbicacion = avisoUbicacion, manual = manual, calculando = true,
+        )
         actual.ruta == null -> GuiaPeatonal(
             mensaje = if (manual) {
                 "Tu punto está lejos de las calles del mapa. Sigue la dirección en línea recta al refugio " +

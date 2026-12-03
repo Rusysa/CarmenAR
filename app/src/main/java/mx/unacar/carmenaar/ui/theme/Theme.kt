@@ -69,6 +69,7 @@ private val PaletaClara = CarmenPalette(
     warning = Color(0xFF9A6700),
 )
 
+/** Paleta activa; las pantallas la leen con los accesos `CarmenBg`, `CarmenText`, etc. */
 val LocalCarmenPalette = staticCompositionLocalOf { PaletaOscura }
 
 val CarmenBg: Color @Composable get() = LocalCarmenPalette.current.bg
@@ -175,6 +176,7 @@ private val CarmenTypography = Typography(
     ),
 )
 
+/** Tema Material 3 de la app: aplica la paleta clara u oscura según [ModoTema] y el sistema. */
 @Composable
 fun CarmenARTheme(
     modo: ModoTema = ModoTema.SISTEMA,

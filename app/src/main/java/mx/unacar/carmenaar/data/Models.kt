@@ -21,7 +21,13 @@ data class Colonia(
     val descripcion: String,
 )
 
-/** Refugio temporal precargado en el dispositivo. */
+/**
+ * Refugio temporal precargado en el dispositivo.
+ *
+ * @property estadoOperativo de dónde sale la sede (`referencia_publica`, `conceptual`…);
+ * nunca significa que esté abierta hoy.
+ * @property fuente origen de la coordenada (OpenStreetMap, Waze, sitio institucional…).
+ */
 data class Refugio(
     val id: String,
     val nombre: String,
@@ -37,6 +43,7 @@ data class Refugio(
     val fuente: String = "",
 )
 
+/** Versión, fecha y fuentes del catálogo `refugios_carmen.json`; se muestran en "Fuentes y aviso". */
 data class DatasetMeta(
     val nombre: String,
     val version: String,
@@ -45,6 +52,10 @@ data class DatasetMeta(
     val advertencia: String,
 )
 
+/**
+ * Catálogo local completo. Los buscadores por id devuelven el primer elemento si el id no
+ * existe, para que una preferencia guardada de una versión anterior no rompa la app.
+ */
 data class CarmenDataset(
     val meta: DatasetMeta,
     val escenarios: List<Escenario>,

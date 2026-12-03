@@ -21,6 +21,10 @@ internal val OPENROUTER_API_KEY: String get() = BuildConfig.OPENROUTER_API_KEY
 
 /** Asistente de ruta vía OpenRouter: el contexto se limita a la indicación local de la ruta. */
 internal object GemmaRouteAssistant {
+    /**
+     * Lista los modelos de chat gratuitos (`:free`, precio 0 y salida de texto) que OpenRouter
+     * publica en ese momento, ordenados por nombre. El catálogo cambia sin aviso.
+     */
     suspend fun loadOpenRouterFreeModels(apiKey: String = OPENROUTER_API_KEY): List<OpenRouterModelOption> =
         withContext(Dispatchers.IO) {
             val connection = URL(
@@ -61,6 +65,14 @@ internal object GemmaRouteAssistant {
             }
         }
 
+    /**
+     * Envía la pregunta y el contexto de la ruta a `chat/completions` y devuelve el texto de la
+     * respuesta. El prompt prohíbe inventar calles o cambiar la ruta y pide máximo dos frases.
+     *
+     * @param modelId `openrouter/free` o un modelo terminado en `:free`.
+     * @param routeContext resumen de la ruta ya calculada en el teléfono; no incluye coordenadas.
+     * @throws IllegalStateException si OpenRouter responde con error o sin texto.
+     */
     suspend fun ask(
         modelId: String,
         question: String,

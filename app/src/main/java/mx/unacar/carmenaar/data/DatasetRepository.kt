@@ -12,6 +12,7 @@ import org.json.JSONObject
  */
 class DatasetRepository(private val context: Context) {
 
+    /** Lee el catálogo de forma síncrona (son unos pocos KB); un error se devuelve como fallo. */
     fun load(): Result<CarmenDataset> = runCatching {
         val raw = context.assets
             .open(ASSET_NAME)

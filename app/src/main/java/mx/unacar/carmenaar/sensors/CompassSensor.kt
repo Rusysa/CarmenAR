@@ -104,6 +104,11 @@ fun rememberCompassHeading(): State<Float?> {
     return heading
 }
 
+/**
+ * Respaldo para teléfonos sin sensor de vector de rotación: calcula el azimut de la cámara
+ * trasera a partir de gravedad (acelerómetro) y campo magnético. Devuelve `null` mientras
+ * falte alguno de los dos o si el teléfono está en caída libre.
+ */
 private fun calcularConFiltroCompass(
     gravity: FloatArray?,
     geomagnetic: FloatArray?,
@@ -123,6 +128,7 @@ private fun calcularConFiltroCompass(
     return Math.toDegrees(orientation[0].toDouble()).toFloat()
 }
 
+/** Filtro paso bajo (15 % del valor nuevo) para quitar el temblor del acelerómetro y el magnetómetro. */
 private fun suavizarVector(previous: FloatArray?, current: FloatArray): FloatArray {
     val factor = 0.15f
     if (previous == null || previous.size != current.size) return current.copyOf()

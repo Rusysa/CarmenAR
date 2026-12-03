@@ -56,6 +56,14 @@ import mx.unacar.carmenaar.ui.components.ScreenHeader
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
 import java.util.Locale
 
+/**
+ * Chat del asistente de ruta. Escucha la pregunta con `SpeechRecognizer` (es-MX, en el
+ * dispositivo si se puede), la envía a OpenRouter junto con [routeContext] y lee la respuesta
+ * con `TextToSpeech`. Nunca envía coordenadas.
+ *
+ * @param routeContext resumen textual de la ruta actual (refugio, indicación, distancia).
+ * @param autoListen empieza a escuchar al abrirse (se usa desde la vista AR).
+ */
 @Composable
 internal fun GemmaAssistantScreen(
     routeContext: String,
@@ -404,6 +412,7 @@ internal fun GemmaAssistantScreen(
     }
 }
 
+/** Prefiere voces de Latinoamérica para que la respuesta suene más cercana. */
 private fun isLatinAmerican(locale: Locale): Boolean =
     locale.country.uppercase(Locale.ROOT) in setOf(
         "MX", "AR", "BO", "BR", "BZ", "CL", "CO", "CR", "CU", "DO", "EC",

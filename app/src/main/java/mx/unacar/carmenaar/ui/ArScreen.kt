@@ -1,6 +1,12 @@
 package mx.unacar.carmenaar.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -46,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,10 +88,13 @@ import io.github.sceneview.rememberMaterialLoader
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import mx.unacar.carmenaar.data.Coordenada
+import mx.unacar.carmenaar.data.MapaCarmen
 import mx.unacar.carmenaar.domain.ArAlignment
 import mx.unacar.carmenaar.domain.ArHeadingCalibration
 import mx.unacar.carmenaar.domain.GeoUtils
 import mx.unacar.carmenaar.domain.RefugioCercano
+import mx.unacar.carmenaar.domain.RutaPeatonal
 import mx.unacar.carmenaar.ui.components.AVISO_NIVEL_MAR_CORTO
 
 private val HudBackground = Color(0xFF101820)
@@ -100,7 +111,24 @@ private enum class ModoFlecha { RUTA, LINEA_RECTA, LLEGADA }
 /** Grados de diferencia con el rumbo dentro de los cuales se considera que vas de frente. */
 private const val TOLERANCIA_ALINEADO = 20f
 
-/** Orientación por calles al refugio en Realidad Aumentada. */
+/**
+ * Orientación por calles al refugio en Realidad Aumentada.
+ *
+ * En cada cuadro de ARCore (`onSessionUpdated`):
+ * 1. Lee la pose de la cámara y calcula su rumbo dentro del mundo AR.
+ * 2. Si falta, calibra el norte con la brújula ([ArHeadingCalibration]).
+ * 3. Deriva el rumbo geográfico solo de la pose: la brújula 2D y la flecha 3D comparten dato.
+ * 4. Coloca y anima la flecha 3D ([Flecha3d]) directamente en los nodos, sin pasar por Compose.
+ *
+ * Encima de la cámara: panel con la indicación, minimapa opcional y asistente de voz. Con el
+ * chat abierto la sesión AR se pausa para liberar cámara y GPU.
+ *
+ * @param cercano refugio de destino, con distancia y rumbo en línea recta.
+ * @param guia ruta por calles y su estado (en vivo, manual, vista previa…).
+ * @param heading rumbo de la brújula del teléfono; solo se usa para calibrar.
+ * @param origen posición real (GPS o punto elegido) para el minimapa; `null` si no hay.
+ * @param precisionM precisión del GPS para el círculo del minimapa; `null` en modo manual.
+ */
 @Composable
 internal fun ArScreen(
     cercano: RefugioCercano?,
@@ -111,6 +139,9 @@ internal fun ArScreen(
     onActualizarUbicacion: () -> Unit,
     onSolicitarUbicacion: (() -> Unit)?,
     onUsarGps: (() -> Unit)?,
+    mapa: MapaCarmen?,
+    origen: Coordenada?,
+    precisionM: Float?,
     onBack: () -> Unit,
 ) {
     val engine = rememberEngine()
@@ -131,6 +162,11 @@ internal fun ArScreen(
     // Qué debe señalar la flecha. La ruta por calles tiene prioridad; si no hay ruta
     // utilizable se apunta en línea recta al refugio para que la flecha nunca desaparezca.
     val ruta = guia.ruta
+    // El minimapa muestra la ruta por calles aunque solo sea una vista previa (GPS impreciso).
+    // Mientras se recalcula conserva la anterior para no parpadear a la línea recta.
+    val ultimaRutaMapa = remember(cercano?.refugio?.id, guia.manual) { arrayOfNulls<RutaPeatonal>(1) }
+    if (ruta != null) ultimaRutaMapa[0] = ruta else if (!guia.calculando) ultimaRutaMapa[0] = null
+    val rutaMapa = ruta ?: ultimaRutaMapa[0]
     val (modo, rumboObjetivo) = when {
         ruta != null && guia.guiaActiva && ruta.llegada -> ModoFlecha.LLEGADA to null
         ruta != null && guia.guiaActiva && ruta.rumbo != null -> ModoFlecha.RUTA to ruta.rumbo
@@ -160,10 +196,15 @@ internal fun ArScreen(
     val calibrado = norteAr != null && !calibrarSolicitado && tracking == TrackingState.TRACKING
     // Brújula 2D y flecha 3D comparten la misma fuente una vez calibrado el rumbo.
     val headingVista = headingAr ?: heading
+    // El minimapa lee el rumbo dentro de su capa de dibujo: girar no recalcula sus calles.
+    val headingVistaEstado = rememberUpdatedState(headingVista)
+    val leerHeadingVista = remember { { headingVistaEstado.value } }
 
     // Control de menú compactado dentro de la vista de cámara
     var panelCompacto by remember { mutableStateOf(true) }
     var asistenteAbierto by remember { mutableStateOf(false) }
+    var minimapaVisible by rememberSaveable { mutableStateOf(false) }
+    var minimapaGrande by rememberSaveable { mutableStateOf(false) }
     // Con el chat del asistente abierto se pausa la sesión ARCore: libera la cámara y el
     // bucle de render deja de dibujar. La escena y la calibración se conservan.
     val arLifecycle = rememberLifecyclePausable(pausado = asistenteAbierto)
@@ -179,6 +220,7 @@ internal fun ArScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val panelMaxHeight = maxHeight * 0.48f
+        val alturaPantalla = maxHeight
         ARSceneView(
             modifier = Modifier.fillMaxSize(),
             engine = engine,
@@ -392,129 +434,184 @@ internal fun ArScreen(
             else -> null
         }
 
-        // Panel inferior compactable dentro de la propia vista de cámara
-        Surface(
+        // Minimapa y panel inferior compactable dentro de la propia vista de cámara.
+        Column(
             modifier = Modifier.align(Alignment.BottomCenter)
-                .navigationBarsPadding().padding(12.dp).fillMaxWidth()
-                .then(if (!panelCompacto) Modifier.heightIn(max = panelMaxHeight) else Modifier),
-            shape = RoundedCornerShape(16.dp),
-            color = HudBackground.copy(alpha = 0.92f),
-            contentColor = Color.White,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                .navigationBarsPadding().padding(12.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (panelCompacto) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = cercano?.refugio?.nombre ?: "Sin refugio cercano",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(pasoActual, style = MaterialTheme.typography.bodyMedium, color = ColorAlineado)
-                        textoModo?.let {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
-                        }
-                        if (errorSesion != null) {
-                            Text(errorSesion!!, style = MaterialTheme.typography.bodySmall)
-                        }
-                        ruta?.takeIf { guia.guiaActiva && !it.llegada }?.let {
-                            Text("${formatDistanciaYTiempo(it.metros)} por calles", style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (guia.enVivo) guia.avisoUbicacion?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    TextButton(
-                        onClick = { panelCompacto = false },
-                        colors = ButtonDefaults.textButtonColors(contentColor = ColorAlineado),
-                    ) {
-                        Text("Opciones ▲")
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            // Bajo el chat no se dibuja: así no compite con nada mientras la cámara está en pausa.
+            AnimatedVisibility(
+                visible = minimapaVisible && !asistenteAbierto,
+                enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+            ) {
+                MiniMapaRuta(
+                    mapa = mapa,
+                    origen = origen,
+                    destino = cercano?.refugio?.let { Coordenada(it.lat, it.lon) },
+                    ruta = rutaMapa,
+                    rutaAproximada = !guia.guiaActiva,
+                    origenManual = guia.manual,
+                    precisionM = precisionM,
+                    heading = leerHeadingVista,
+                    colorRuta = ColorAlineado,
+                    colorOrigenManual = ColorGiro,
+                    grande = minimapaGrande,
+                    onCambiarTamano = { minimapaGrande = !minimapaGrande },
+                    modifier = Modifier
+                        .animateContentSize()
+                        .then(
+                            if (minimapaGrande) {
+                                Modifier.fillMaxWidth()
+                                    .height(alturaPantalla * if (panelCompacto) 0.42f else 0.3f)
+                            } else Modifier.size(168.dp),
+                        ),
+                )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth()
+                    .then(if (!panelCompacto) Modifier.heightIn(max = panelMaxHeight) else Modifier),
+                shape = RoundedCornerShape(16.dp),
+                color = HudBackground.copy(alpha = 0.92f),
+                contentColor = Color.White,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            ) {
+                if (panelCompacto) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = if (guia.guiaActiva || modo != null) "Orientación al refugio" else "Guía en pausa",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        TextButton(
-                            onClick = { panelCompacto = true },
-                            colors = ButtonDefaults.textButtonColors(contentColor = ColorAlineado),
-                        ) {
-                            Text("Compactar ▼")
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cercano?.refugio?.nombre ?: "Sin refugio cercano",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(pasoActual, style = MaterialTheme.typography.bodyMedium, color = ColorAlineado)
+                            textoModo?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+                            }
+                            if (errorSesion != null) {
+                                Text(errorSesion!!, style = MaterialTheme.typography.bodySmall)
+                            }
+                            ruta?.takeIf { guia.guiaActiva && !it.llegada }?.let {
+                                Text("${formatDistanciaYTiempo(it.metros)} por calles", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (guia.enVivo) guia.avisoUbicacion?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            BotonMinimapa(visible = minimapaVisible, onClick = { minimapaVisible = !minimapaVisible })
+                            TextButton(
+                                onClick = { panelCompacto = false },
+                                colors = ButtonDefaults.textButtonColors(contentColor = ColorAlineado),
+                            ) {
+                                Text("Opciones ▲")
+                            }
                         }
                     }
-                    cercano?.let { Text(it.refugio.nombre, style = MaterialTheme.typography.titleMedium) }
-                    Text(pasoActual, color = ColorAlineado)
-                    textoModo?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    guia.calleOrigen?.let {
-                        Text("Punto de partida cerca de $it", style = MaterialTheme.typography.bodySmall)
-                    }
-                    ruta?.takeIf { guia.guiaActiva }?.pasos?.getOrNull(1)?.let {
-                        Text("Después: ${it.indicacion}", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (guia.manual) {
+                } else {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (guia.guiaActiva || modo != null) "Orientación al refugio" else "Guía en pausa",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BotonMinimapa(visible = minimapaVisible, onClick = { minimapaVisible = !minimapaVisible })
+                                TextButton(
+                                    onClick = { panelCompacto = true },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = ColorAlineado),
+                                ) {
+                                    Text("Compactar ▼")
+                                }
+                            }
+                        }
+                        cercano?.let { Text(it.refugio.nombre, style = MaterialTheme.typography.titleMedium) }
+                        Text(pasoActual, color = ColorAlineado)
+                        textoModo?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        guia.calleOrigen?.let {
+                            Text("Punto de partida cerca de $it", style = MaterialTheme.typography.bodySmall)
+                        }
+                        ruta?.takeIf { guia.guiaActiva }?.pasos?.getOrNull(1)?.let {
+                            Text("Después: ${it.indicacion}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (guia.manual) {
+                            Text(
+                                "La flecha parte del punto que marcaste en el mapa. Si caminas, vuelve a marcar " +
+                                    "tu punto o activa el GPS para actualizar la guía.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            onUsarGps?.let { TextButton(onClick = it) { Text("Usar GPS en vivo") } }
+                        } else if (!guia.enVivo) {
+                            TextButton(onClick = onSolicitarUbicacion ?: onActualizarUbicacion) {
+                                Text(if (onSolicitarUbicacion != null) "Permisos de ubicación" else "Actualizar GPS")
+                            }
+                        }
+                        rumboObjetivo?.let { Text(instruccionDeGiro(it, headingVista)) }
                         Text(
-                            "La flecha parte del punto que marcaste en el mapa. Si caminas, vuelve a marcar " +
-                                "tu punto o activa el GPS para actualizar la guía.",
+                            text = when {
+                                errorSesion != null -> errorSesion!!
+                                tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
+                                calibrado -> "Rumbo AR calibrado. La brújula superior y la flecha 3D usan la misma referencia."
+                                heading == null -> "La brújula no está disponible; comprueba los sensores del dispositivo."
+                                else -> "Apunta hacia adelante y mantén el teléfono quieto al menos 1,2 s. Evita metales."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Button(
+                            onClick = {
+                                norteAr = null
+                                headingAr = null
+                                flecha3d.ocultar()
+                                calibracion.reset()
+                                calibrarSolicitado = true
+                            },
+                            enabled = errorSesion == null && puedeCalibrar,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(if (norteAr == null) "Alinear rumbo" else "Recalibrar rumbo") }
+                        Text(
+                            "Verde: vas en la dirección correcta. Ámbar: gira hasta que la flecha se ponga verde. " +
+                                "Azul: llegaste al refugio.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        onUsarGps?.let { TextButton(onClick = it) { Text("Usar GPS en vivo") } }
-                    } else if (!guia.enVivo) {
-                        TextButton(onClick = onSolicitarUbicacion ?: onActualizarUbicacion) {
-                            Text(if (onSolicitarUbicacion != null) "Permisos de ubicación" else "Actualizar GPS")
-                        }
+                        Text(
+                            "La ruta no detecta inundaciones ni cierres. Sigue las indicaciones de Protección Civil.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(AVISO_NIVEL_MAR_CORTO, style = MaterialTheme.typography.bodySmall, color = ColorGiro)
+                        Spacer(Modifier.padding(bottom = 4.dp))
                     }
-                    rumboObjetivo?.let { Text(instruccionDeGiro(it, headingVista)) }
-                    Text(
-                        text = when {
-                            errorSesion != null -> errorSesion!!
-                            tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
-                            calibrado -> "Rumbo AR calibrado. La brújula superior y la flecha 3D usan la misma referencia."
-                            heading == null -> "La brújula no está disponible; comprueba los sensores del dispositivo."
-                            else -> "Apunta hacia adelante y mantén el teléfono quieto al menos 1,2 s. Evita metales."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Button(
-                        onClick = {
-                            norteAr = null
-                            headingAr = null
-                            flecha3d.ocultar()
-                            calibracion.reset()
-                            calibrarSolicitado = true
-                        },
-                        enabled = errorSesion == null && puedeCalibrar,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (norteAr == null) "Alinear rumbo" else "Recalibrar rumbo") }
-                    Text(
-                        "Verde: vas en la dirección correcta. Ámbar: gira hasta que la flecha se ponga verde. " +
-                            "Azul: llegaste al refugio.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        "La ruta no detecta inundaciones ni cierres. Sigue las indicaciones de Protección Civil.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(AVISO_NIVEL_MAR_CORTO, style = MaterialTheme.typography.bodySmall, color = ColorGiro)
-                    Spacer(Modifier.padding(bottom = 4.dp))
                 }
             }
         }
+    }
+}
+
+/** Muestra u oculta el minimapa con tu ubicación y la ruta. */
+@Composable
+private fun BotonMinimapa(visible: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(contentColor = ColorAlineado),
+        modifier = Modifier.semantics {
+            contentDescription = if (visible) "Ocultar minimapa" else "Mostrar minimapa con la ruta"
+        },
+    ) {
+        Text(if (visible) "🗺 Ocultar" else "🗺 Mapa")
     }
 }
 
@@ -552,6 +649,10 @@ private fun rememberLifecyclePausable(pausado: Boolean): Lifecycle {
     return owner.lifecycle
 }
 
+/**
+ * Materiales *unlit* (color plano, sin iluminación) de cada pieza de la flecha. Se crean una vez
+ * y se recolorean con `setColor` al cambiar de verde a ámbar o azul.
+ */
 private class MaterialesFlecha(
     val punta: MaterialInstance,
     val cuerpo: MaterialInstance,
@@ -574,16 +675,29 @@ private class Flecha3d {
     var anillo: SceneNode? = null
     var meta: SceneNode? = null
 
+    /** Giro Y aplicado en el cuadro anterior; se interpola hacia el nuevo cuando cambia el tramo. */
     private var giro: Float? = null
     private var paleta: Int = -1
+
+    /** Dónde flota la flecha respecto a la cámara: 1,7 m adelante y un poco abajo del centro. */
     private val centroVisual = floatArrayOf(0f, -0.26f, -1.7f)
     private val centroMundo = FloatArray(3)
 
+    /** Oculta la flecha (sin tracking, sin calibrar o sin destino) y olvida el giro previo. */
     fun ocultar() {
         raiz?.isVisible = false
         giro = null
     }
 
+    /**
+     * Se llama una vez por cuadro, antes de dibujarlo. Coloca la flecha delante de la cámara,
+     * la gira hacia [rumbo] y anima latido, halo, chevrones y onda. Elige el color según si
+     * [headingVista] está a ≤ 20° del rumbo (verde) o no (ámbar). En [ModoFlecha.LLEGADA]
+     * muestra el marcador azul girando.
+     *
+     * @param norte `northOffset` calibrado.
+     * @param rumbo rumbo geográfico a señalar; `null` solo en llegada.
+     */
     fun actualizar(
         frame: Frame,
         norte: Float,

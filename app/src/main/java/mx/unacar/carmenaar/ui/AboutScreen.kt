@@ -21,6 +21,7 @@ import mx.unacar.carmenaar.ui.components.SectionLabel
 import mx.unacar.carmenaar.ui.components.SeaLevelNoticeCard
 import mx.unacar.carmenaar.ui.theme.CarmenBg
 
+/** "Fuentes y aviso": qué hace la app, licencias, privacidad, catálogo y límites de seguridad. */
 @Composable
 fun AboutScreen(dataset: CarmenDataset, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(CarmenBg)) {
@@ -67,6 +68,7 @@ fun AboutScreen(dataset: CarmenDataset, onBack: () -> Unit) {
     }
 }
 
+/** Tarjeta de texto con título para la pantalla de fuentes. */
 @Composable
 private fun InfoCard(title: String, text: String) {
     CarmenCard {

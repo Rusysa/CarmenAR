@@ -13,6 +13,10 @@ import mx.unacar.carmenaar.ui.CarmenAppRoot
 import mx.unacar.carmenaar.ui.theme.CarmenARTheme
 import mx.unacar.carmenaar.ui.theme.ModoTema
 
+/**
+ * Única actividad de la app. Dibuja de borde a borde, aplica el tema elegido (guardado en
+ * `SharedPreferences`) y delega toda la interfaz en [CarmenAppRoot].
+ */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

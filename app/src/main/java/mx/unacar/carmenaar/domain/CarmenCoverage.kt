@@ -6,6 +6,9 @@ package mx.unacar.carmenaar.domain
  * Fuera de esta zona se advierte que el catálogo solo contiene sedes de Carmen.
  * Nunca se sustituye una posición GPS válida por el centro de una colonia:
  * cobertura del catálogo y posición real son conceptos independientes.
+ *
+ * Nota: la interfaz actual decide la cobertura con el recuadro del mapa (`MapaMeta.contiene`);
+ * este radio solo lo usan sus pruebas.
  */
 object CarmenCoverage {
 

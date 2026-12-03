@@ -40,7 +40,8 @@ CarmenAR permite consultar refugios de referencia y calcular una ruta peatonal a
 2. Mantén el teléfono relativamente quieto para que se estabilicen tracking y brújula. La calibración pide apuntar hacia delante; no es necesario detectar ni fijar un plano de suelo.
 3. Si la flecha se desvía, usa **Recalibrar rumbo**. Si ARCore pierde tracking, detente y mueve lentamente la cámara hacia una zona con detalles.
 4. La flecha representa el rumbo del siguiente tramo de la ruta, no el rumbo directo al refugio. El texto de pasos sigue disponible en 2D.
-5. No camines mirando solo la pantalla. La ruta no conoce condiciones actuales de la calle.
+5. Con **🗺 Mapa** (en el panel inferior) se despliega un minimapa offline con tu ubicación (GPS o punto elegido), la ruta por calles y el refugio. Tócalo para ampliarlo o reducirlo. Sin ruta por calles muestra una línea discontinua en línea recta.
+6. No camines mirando solo la pantalla. La ruta no conoce condiciones actuales de la calle.
 
 Servicios de Google Play para RA deben estar instalados y ser compatibles. CarmenAR no los descarga. Sin ARCore se puede seguir usando el mapa y la brújula.
 

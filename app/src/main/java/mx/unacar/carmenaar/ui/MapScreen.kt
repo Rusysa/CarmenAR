@@ -96,7 +96,9 @@ import kotlin.math.max
  * Mapa vectorial y red peatonal incluidos en el APK.
  * Marcador y ranking usan exclusivamente el fix del dispositivo, nunca una colonia.
  * La cartografía de OpenStreetMap se dibuja sin teselas.
-
+ *
+ * Muestra la ruta por calles, los pasos y la dirección del primer tramo. En modo "Elegir mi
+ * punto" un toque fija el origen manual (útil sin GPS).
  */
 @Composable
 internal fun MapScreen(
@@ -544,6 +546,14 @@ private fun DireccionCompacta(rumbo: Double, heading: Float?, etiqueta: String) 
     }
 }
 
+/**
+ * Dibuja el mapa con Canvas: agua, calles por jerarquía, costa, colonias, ruta, refugios,
+ * tu posición (con su precisión y rumbo) y la escala. Las calles se convierten a `Path` una
+ * sola vez; el zoom y el desplazamiento solo cambian la transformación al dibujar.
+ *
+ * Gestos: un toque selecciona el refugio más cercano al dedo (o elige tu punto en modo
+ * elegir), un dedo desplaza y dos dedos hacen zoom.
+ */
 @Composable
 private fun MapaCanvas(
     mapa: MapaCarmen,
@@ -1012,14 +1022,14 @@ private fun DrawScope.dibujarEscala(
 }
 
 /** Orden de dibujo: las calles locales quedan debajo de las avenidas. */
-private val ORDEN_VIALIDAD = listOf(
+internal val ORDEN_VIALIDAD = listOf(
     "path", "footway", "steps", "cycleway", "track", "pedestrian", "service", "living_street",
     "unclassified", "residential", "tertiary_link", "tertiary", "secondary_link", "secondary",
     "primary_link", "primary", "trunk_link", "trunk", "motorway",
 )
 
 /** Colores planos del mapa: negro AMOLED en oscuro y blanco en claro. */
-private class ColoresMapa(
+internal class ColoresMapa(
     val fondo: Color,
     val agua: Color,
     val costa: Color,
@@ -1033,7 +1043,7 @@ private class ColoresMapa(
     fun vialidad(tipo: String): Color = calles[tipo] ?: callesLocales
 }
 
-private fun coloresMapa(oscuro: Boolean): ColoresMapa = if (oscuro) {
+internal fun coloresMapa(oscuro: Boolean): ColoresMapa = if (oscuro) {
     ColoresMapa(
         fondo = Color(0xFF000000),
         agua = Color(0xFF0A1F2E),
@@ -1069,7 +1079,8 @@ private fun coloresMapa(oscuro: Boolean): ColoresMapa = if (oscuro) {
     )
 }
 
-private fun anchoVialidad(tipo: String): Float = when (tipo) {
+/** Grosor de la línea en dp según el tipo de vía; también lo usa el minimapa de la vista AR. */
+internal fun anchoVialidad(tipo: String): Float = when (tipo) {
     "trunk" -> 3.4f
     "primary" -> 2.8f
     "secondary" -> 2.0f
@@ -1077,12 +1088,17 @@ private fun anchoVialidad(tipo: String): Float = when (tipo) {
     else -> 1.0f
 }
 
+/** Geometría del mapa ya convertida a `Path`, en coordenadas normalizadas (alto = 1). */
 private class MapPaths(
     val porTipo: Map<String, Path>,
     val agua: List<Path>,
     val costa: Path,
 )
 
+/**
+ * Convierte todo el mapa a `Path` una vez: x de 0 a la relación de aspecto, y de 0 a 1 (norte
+ * arriba). Agrupa las calles por tipo para dibujar cada grupo con su color y grosor.
+ */
 private fun construirPaths(mapa: MapaCarmen): MapPaths {
     val meta = mapa.meta
     val ancho = relacionAspecto(meta)
@@ -1125,6 +1141,7 @@ private fun estadoProveedor(enabled: Boolean?): String = when (enabled) {
     null -> "desconocido"
 }
 
+/** Con GPS utilizable reordena los refugios desde tu posición; sin GPS conserva el orden recibido. */
 internal fun ordenarRefugiosMapa(
     refugios: List<RefugioCercano>,
     ubicacion: DeviceLocation,
@@ -1132,6 +1149,10 @@ internal fun ordenarRefugiosMapa(
     ShelterLocator.ordenar(ubicacion.lat!!, ubicacion.lon!!, refugios.map { it.refugio })
 } else refugios
 
+/**
+ * Refugio resaltado en el mapa: el elegido a mano o, con GPS, el más cercano.
+ * Sin GPS no se presupone ninguno.
+ */
 internal fun seleccionarRefugioMapa(
     refugios: List<RefugioCercano>,
     seleccionManualId: String?,
@@ -1140,6 +1161,7 @@ internal fun seleccionarRefugioMapa(
     ShelterLocator.seleccionar(refugios, seleccionManualId)
 } else refugios.firstOrNull { it.refugio.id == seleccionManualId }
 
+/** Centro de la vista: sigue al GPS si está activado "seguir"; si no, el último centro elegido. */
 internal fun centroMapa(
     ubicacion: DeviceLocation,
     seguirGps: Boolean,
@@ -1150,6 +1172,7 @@ internal fun centroMapa(
     ubicacion.lat!! to ubicacion.lon!!
 } else (centroLat ?: meta.centroLat) to (centroLon ?: meta.centroLon)
 
+/** Cambio que un gesto aplica al mapa: desplazamiento en píxeles y factor de zoom. */
 internal data class MapTransform(val pan: Offset = Offset.Zero, val zoom: Float = 1f)
 
 /** Un gesto que haya usado dos dedos solo hace zoom; arrastrar con uno suspende seguir GPS. */
@@ -1214,6 +1237,10 @@ internal class ProyeccionMapa(
     }
 }
 
+/**
+ * Ancho/alto real del recuadro del mapa. Un grado de longitud mide cos(latitud) veces un grado
+ * de latitud, así que sin esta corrección la ciudad se vería estirada.
+ */
 private fun relacionAspecto(meta: MapaMeta): Float {
     val latMedia = Math.toRadians((meta.minLat + meta.maxLat) / 2.0)
     val anchoMetros = (meta.maxLon - meta.minLon) * cos(latMedia)

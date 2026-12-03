@@ -27,6 +27,7 @@ import mx.unacar.carmenaar.ui.components.ShelterRow
 import mx.unacar.carmenaar.ui.theme.CarmenBg
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
 
+/** Lista de refugios del catálogo ordenada por cercanía, con detalle del seleccionado. */
 @Composable
 fun SheltersScreen(
     refugios: List<RefugioCercano>,

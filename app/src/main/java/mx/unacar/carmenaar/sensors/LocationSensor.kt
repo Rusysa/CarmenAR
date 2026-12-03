@@ -27,7 +27,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import mx.unacar.carmenaar.domain.LocationFixPolicy
 
-/** Ultima posicion aceptada. Una posicion retenida puede estar caducada: consultar [isStale]. */
+/**
+ * Ultima posicion aceptada. Una posicion retenida puede estar caducada: consultar [isStale].
+ *
+ * Es inmutable: cada cambio crea una copia y Compose redibuja lo que dependa de ella.
+ * Hay tres niveles de confianza: [hasFix] (hay coordenadas), [hasUsableFix] (sirve para el
+ * mapa y elegir refugio) y [canGuideWalking] (sirve para dar giros en vivo).
+ *
+ * @property accuracyM radio de precisión en metros que informa Android (68 % de confianza).
+ * @property provider proveedor que la entregó: `fused`, `gps`, `network` o `passive`.
+ * @property acquisitionPending se pidió una lectura nueva y aún no llega.
+ * @property acquisitionTimedOut pasaron 20 s sin lectura nueva; la búsqueda sigue.
+ */
 data class DeviceLocation(
     val lat: Double? = null,
     val lon: Double? = null,
@@ -48,20 +59,30 @@ data class DeviceLocation(
     val acquisitionTimedOut: Boolean = false,
     val acquisitionPending: Boolean = false,
 ) {
+    /** Hay coordenadas válidas, sin importar su edad. */
     val hasFix: Boolean
         get() = lat != null && lon != null && lat.isFinite() && lon.isFinite() &&
             lat in -90.0..90.0 && lon in -180.0..180.0
+
+    /** Coordenadas recientes (≤ 2 min) con permiso y ubicación del sistema encendida. */
     val hasUsableFix: Boolean
         get() = hasFix && permissionGranted && providersEnabled != false && !isStale
+
+    /** La última lectura tiene más de [LocationFixPolicy.MAX_FIX_AGE_MILLIS]. */
     val isStale: Boolean
         get() = hasFix && (ageMillis == null || ageMillis > LocationFixPolicy.MAX_FIX_AGE_MILLIS)
 
-    /** Una ubicación válida para el mapa no siempre permite indicar un giro en vivo. */
+    /**
+     * Una ubicación válida para el mapa no siempre permite indicar un giro en vivo.
+     * Exige permiso preciso, lectura de ≤ 30 s y precisión de ≤ 60 m; si no, la ruta es una
+     * vista previa y la flecha AR apunta en línea recta.
+     */
     val canGuideWalking: Boolean
         get() = hasUsableFix && precisePermissionGranted &&
             ageMillis != null && ageMillis <= WALKING_MAX_AGE_MILLIS &&
             accuracyM != null && accuracyM.isFinite() && accuracyM in 0f..WALKING_MAX_ACCURACY_M
 
+    /** Explica por qué no hay guía en vivo, o avisa si la precisión es baja; `null` si todo va bien. */
     val walkingLocationNotice: String?
         get() = when {
             !hasUsableFix -> statusMessage
@@ -98,6 +119,17 @@ data class DeviceLocation(
  * Solicita GPS/red solo mientras el lifecycle anfitrion esta STARTED (visible).
  * Revalida permisos al volver de ajustes, aunque el argumento del llamador siga desactualizado.
  * No usa Google Play Services ni requiere internet de la app.
+ *
+ * Por cada proveedor encendido (fused en Android 12+, gps, network y passive) combina:
+ * - `getLastKnownLocation`: la última posición guardada por Android, al instante;
+ * - `requestLocationUpdates`: actualizaciones continuas (cada 2 s el GPS, 5 s el resto);
+ * - `getCurrentLocation` (Android 11+): una lectura fresca única.
+ *
+ * Toda lectura pasa por [LocationFixPolicy.shouldAccept] antes de publicarse.
+ *
+ * @param enabled permite apagar la búsqueda por completo.
+ * @param permissionGranted lo que sabe el llamador; igual se vuelve a comprobar aquí.
+ * @param refreshRequest al incrementarlo se reinicia la búsqueda ("Actualizar GPS").
  */
 @Composable
 fun rememberDeviceLocation(
@@ -145,6 +177,7 @@ fun rememberDeviceLocation(
             )
         }
 
+        /** Valida una lectura de Android y, si la política la acepta, la publica. */
         fun publish(candidate: Location) {
             if (!active || !hasLocationPermission(context)) return
             if (!candidate.latitude.isFinite() || candidate.latitude !in -90.0..90.0 ||
@@ -201,6 +234,10 @@ fun rememberDeviceLocation(
             location = location.copy(isListening = false, acquisitionTimedOut = false, acquisitionPending = false)
         }
 
+        /**
+         * Reinicia la búsqueda: relee permisos y proveedores, y vuelve a suscribirse.
+         * Se llama al hacerse visible, al cambiar permisos o GPS y con "Actualizar GPS".
+         */
         fun refresh() {
             stopUpdates()
             updateAge()
@@ -347,9 +384,16 @@ fun rememberDeviceLocation(
     return location
 }
 
+/** Espera máxima por una lectura fresca antes de avisar que conviene salir al aire libre. */
 internal const val CURRENT_FIX_TIMEOUT_MILLIS = 20_000L
+
+/** Antigüedad máxima de una lectura para dar giros en vivo. */
 private const val WALKING_MAX_AGE_MILLIS = 30_000L
+
+/** Precisión mínima para dar giros en vivo; peor que esto, la ruta es una vista previa. */
 private const val WALKING_MAX_ACCURACY_M = 60f
+
+/** Por encima de esta precisión se guía, pero se pide confirmar la calle antes de girar. */
 private const val WALKING_GOOD_ACCURACY_M = 35f
 
 internal fun hasPreciseLocationPermission(context: Context): Boolean =

@@ -58,6 +58,7 @@ fun CarmenCard(
     )
 }
 
+/** Título pequeño en mayúsculas que separa secciones dentro de una tarjeta. */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -68,6 +69,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** Etiqueta redondeada para datos cortos (capacidad, accesible, estado). */
 @Composable
 fun StatusPill(
     text: String,
@@ -261,6 +263,7 @@ fun GpsBadge(ubicacion: mx.unacar.carmenaar.sensors.DeviceLocation, modifier: Mo
     }
 }
 
+/** Mensaje centrado para listas sin elementos. */
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Box(
