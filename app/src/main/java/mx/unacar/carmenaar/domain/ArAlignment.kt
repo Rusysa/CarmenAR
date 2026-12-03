@@ -15,6 +15,14 @@ object ArAlignment {
     fun northOffset(cameraBearing: Float, geographicHeading: Float): Float =
         normalize(cameraBearing - geographicHeading)
 
+    /**
+     * Rumbo geográfico de la cámara derivado solo de la pose de ARCore tras calibrar.
+     * Al no depender del magnetómetro, coincide cuadro a cuadro con la flecha 3D
+     * aunque el teléfono se mueva rápido.
+     */
+    fun geographicHeading(cameraBearing: Float, northOffset: Float): Float =
+        normalize(cameraBearing - northOffset)
+
     /** Rotacion Euler Y de una flecha que apunta por defecto hacia -Z. */
     fun targetRotation(northOffset: Float, geographicBearing: Double): Float =
         -normalize(northOffset + geographicBearing.toFloat())

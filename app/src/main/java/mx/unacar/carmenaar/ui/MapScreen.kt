@@ -80,6 +80,7 @@ import mx.unacar.carmenaar.ui.components.ScreenHeader
 import mx.unacar.carmenaar.ui.components.SectionLabel
 import mx.unacar.carmenaar.ui.components.ShelterDetailCard
 import mx.unacar.carmenaar.ui.components.GpsBadge
+import mx.unacar.carmenaar.ui.components.BearingDial
 import mx.unacar.carmenaar.ui.theme.CarmenAccent
 import mx.unacar.carmenaar.ui.theme.CarmenBg
 import mx.unacar.carmenaar.ui.theme.CarmenOutline
@@ -181,6 +182,13 @@ internal fun MapScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = CarmenPrimary,
                     )
+                    guia.calleOrigen?.let {
+                        Text(
+                            text = "Cerca de $it",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = CarmenText,
+                        )
+                    }
                     Text(
                         text = String.format(Locale.US, "%.6f, %.6f", marcadorLat, marcadorLon),
                         style = MaterialTheme.typography.labelSmall,
@@ -391,19 +399,30 @@ internal fun MapScreen(
                     if (ruta != null) {
                         Text(
                             text = when {
-                                !guia.enVivo -> "Vista previa · ${GeoUtils.formatDistance(ruta.metros)} por calles"
                                 ruta.llegada -> "Fin de la guía por calles"
-                                else -> "${GeoUtils.formatDistance(ruta.metros)} por calles"
+                                guia.manual -> "Desde tu punto · ${formatDistanciaYTiempo(ruta.metros)}"
+                                !guia.enVivo -> "Vista previa · ${GeoUtils.formatDistance(ruta.metros)} por calles"
+                                else -> "${formatDistanciaYTiempo(ruta.metros)} por calles"
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = CarmenAccent,
                         )
                         Text(
-                            text = guia.avisoUbicacion ?: guia.indicacionActual(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CarmenTextDim,
+                            text = if (guia.manual) guia.indicacionActual()
+                            else guia.avisoUbicacion ?: guia.indicacionActual(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CarmenText,
                         )
+                        if (guia.guiaActiva) ruta.rumbo?.let { rumbo ->
+                            DireccionCompacta(rumbo, heading, "Dirección del primer tramo")
+                        }
                     } else {
+                        if (origenManual && seleccionado != null) {
+                            DireccionCompacta(
+                                seleccionado.rumboGrados, heading,
+                                "En línea recta · ${GeoUtils.formatDistance(seleccionado.distanciaM)}",
+                            )
+                        }
                         Text(
                             text = guia.mensaje,
                             style = MaterialTheme.typography.labelSmall,
@@ -446,7 +465,13 @@ internal fun MapScreen(
                 ) {
                     val ruta = guia.ruta
                     if (ruta == null) Text(guia.mensaje)
-                    if (ruta != null && !guia.enVivo) Text("Vista previa; no indica giros en vivo.")
+                    guia.origenDescripcion()?.let { Text(it, color = CarmenAccent) }
+                    if (ruta != null && guia.manual) {
+                        Text("Calculada desde tu punto elegido. Si te mueves, vuelve a marcar tu punto o activa el GPS.")
+                    } else if (ruta != null && !guia.enVivo) Text("Vista previa; no indica giros en vivo.")
+                    ruta?.takeUnless { it.llegada }?.let {
+                        Text(formatDistanciaYTiempo(it.metros) + " por calles", color = CarmenAccent)
+                    }
                     guia.avisoUbicacion?.let { Text(it, color = CarmenWarning) }
                     ruta?.pasos?.forEachIndexed { i, paso ->
                         Text("${i + 1}. ${paso.indicacion}" +
@@ -463,7 +488,7 @@ internal fun MapScreen(
                 TextButton(onClick = { pasosAbiertos = false }) { Text("Cerrar") }
             },
             dismissButton = {
-                if (guia.ruta != null && guia.enVivo) {
+                if (guia.guiaActiva) {
                     TextButton(onClick = { pasosAbiertos = false; onAbrirAr() }) { Text("Guiar en AR") }
                 }
             },
@@ -493,6 +518,29 @@ internal fun MapScreen(
                 }
             },
         )
+    }
+}
+
+/** Esfera de rumbo pequeña con la instrucción de giro según la brújula. */
+@Composable
+private fun DireccionCompacta(rumbo: Double, heading: Float?, etiqueta: String) {
+    Row(
+        modifier = Modifier.padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BearingDial(
+            relativeBearing = heading?.let { GeoUtils.relativeBearing(rumbo, it.toDouble()).toFloat() },
+            modifier = Modifier.size(34.dp),
+            color = CarmenAccent,
+        )
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(etiqueta, style = MaterialTheme.typography.labelSmall, color = CarmenTextDim)
+            Text(
+                instruccionDeGiro(rumbo, heading) + " · hacia el ${GeoUtils.compassName(rumbo)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = CarmenAccent,
+            )
+        }
     }
 }
 

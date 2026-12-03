@@ -1,6 +1,6 @@
 ﻿# CarmenAR
 
-Prototipo Android de orientación peatonal hacia refugios de referencia en Ciudad del Carmen. Mapa y rutas locales precargadas; el asistente Gemma es opcional y requiere internet.
+Prototipo Android de orientación peatonal hacia refugios de referencia en Ciudad del Carmen. Mapa y rutas locales precargadas; el asistente de ruta (OpenRouter) es opcional y requiere internet.
 
 > **No es una herramienta de evacuación validada.** No detecta inundaciones, cierres u obstáculos, ni confirma que los refugios estén abiertos. Sigue las indicaciones de Protección Civil.
 

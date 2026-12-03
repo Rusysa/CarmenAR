@@ -16,7 +16,7 @@ app/src/main/
     mapa_carmen.json             # geometría/topología empaquetada
     refugios_carmen.json         # catálogo de referencia
   java/mx/unacar/carmenaar/
-    data/                        # parseo de assets y cliente opcional Gemma
+    data/                        # parseo de assets y cliente opcional OpenRouter
     domain/                      # geodesia, política de GPS, grafo y alineación
     sensors/                     # LocationManager y sensores de orientación
     ui/                          # Compose, navegación, mapa, radar y AR
@@ -78,25 +78,25 @@ rememberGuiaPeatonal: WalkingGraph + cálculo local
 3. El grafo local calcula una ruta por vías conectadas y genera pasos, metros y rumbo del tramo inicial/activo.
 4. Conforme llega un fix apto para guía, el origen y la ruta se actualizan. La ruta mostrada es una guía cartográfica aproximada, no una evaluación de seguridad.
 
-## Asistente opcional Gemma
+## Asistente opcional (OpenRouter)
 
 - Se activa desde **Función opcional** en Inicio. Solo entonces aparece el botón de micrófono dentro de AR.
-- Permite elegir entre Google AI Studio (`generateContent`, modelos `gemma-4-31b-it`/`gemma-4-26b-a4b-it`) y OpenRouter (`chat/completions`).
+- Usa únicamente OpenRouter (`chat/completions`). Google AI Studio se retiró en la fase de pruebas.
 - En OpenRouter, descarga dinámicamente el catálogo desde `/api/v1/models?max_price=0&endpoints=/api/v1/chat/completions`, filtra modelos de salida textual cuyo ID termina en `:free` y cuya tarifa prompt es cero. Añade el modelo agregador `openrouter/free`, que elige un modelo gratuito disponible. El catálogo y límites pueden cambiar.
 - Las solicitudes OpenRouter permiten hasta 512 tokens de salida, para dejar margen a modelos gratuitos que consumen parte del límite en razonamiento. Si la respuesta llega vacía, la app muestra el motivo reportado (por ejemplo, límite de tokens) y sugiere probar otro modelo.
-- La persona añade una API key por proveedor en el dispositivo. `GemmaApiKeyStore` separa claves y las cifra AES-GCM mediante llaves independientes de Android Keystore. Esto protege el almacenamiento local razonablemente, pero **no impide extraer una credencial usada por un cliente móvil**; un backend es preferible para distribuir ampliamente.
+- Fase de pruebas: la clave de OpenRouter se integra en el APK mediante `BuildConfig.OPENROUTER_API_KEY`, leída en compilación de `local.properties` (`OPENROUTER_API_KEY=...`, ignorado por git) o de la variable de entorno del mismo nombre. **Cualquiera con el APK puede extraerla**; antes de distribuir ampliamente conviene un backend propio y rotar la clave.
 - La selección del reconocedor pide `es-MX`: usa el reconocedor on-device si Android lo ofrece, o el servicio configurado en el dispositivo como fallback. El procesamiento de voz puede requerir red y seguir las condiciones de ese servicio.
-- `TextToSpeech` busca una voz española instalada, priorizando México y otros locales latinoamericanos. La voz es del motor del teléfono, no Gemma.
-- La petición a Gemma contiene la pregunta transcrita y contexto textual limitado a la ruta. No envía coordenadas, audio ni imágenes de cámara a la API de texto.
-- El prompt restringe a Gemma a explicar los datos ya calculados: no puede elegir destinos, alterar rutas ni declarar refugios/calles seguros. Es una instrucción del modelo, no una garantía formal.
-- Google AI Studio y OpenRouter tienen límites, disponibilidad y políticas de tratamiento de datos diferentes. Modelos OpenRouter `:free` son de capacidad/cupo variable, no disponibilidad garantizada. No mandar información personal; revisar las condiciones de los proveedores.
+- `TextToSpeech` busca una voz española instalada, priorizando México y otros locales latinoamericanos. La voz es del motor del teléfono, no del modelo.
+- La petición al modelo contiene la pregunta transcrita y contexto textual limitado a la ruta. No envía coordenadas, audio ni imágenes de cámara a la API de texto.
+- El prompt restringe al modelo a explicar los datos ya calculados: no puede elegir destinos, alterar rutas ni declarar refugios/calles seguros. Es una instrucción del modelo, no una garantía formal.
+- OpenRouter y cada proveedor de modelo tienen límites, disponibilidad y políticas de tratamiento de datos propios. Modelos OpenRouter `:free` son de capacidad/cupo variable, no disponibilidad garantizada. No mandar información personal; revisar las condiciones de los proveedores.
 
 ## Privacidad y permisos
 
 - Ubicación y cámara se procesan para las funciones locales. No existe seguimiento GPS de fondo.
 - `RECORD_AUDIO` se declara, pero Android solicita permiso solo cuando se toca el micrófono.
-- `INTERNET` se necesita para la llamada opcional a Gemma. Si se desactiva el asistente, mapa, refugios, brújula, ruta local y AR continúan sin consumir esa API.
-- Las llamadas de reconocimiento de voz pueden dirigirse al servicio del sistema elegido por Android. La llamada de Gemma es independiente.
+- `INTERNET` se necesita para la llamada opcional a OpenRouter. Si se desactiva el asistente, mapa, refugios, brújula, ruta local y AR continúan sin consumir esa API.
+- Las llamadas de reconocimiento de voz pueden dirigirse al servicio del sistema elegido por Android. La llamada a OpenRouter es independiente.
 - No incluir API keys en commits, builds públicos o capturas. Revocar credenciales expuestas y revisar uso/cuotas.
 
 ## Sitio web y distribución

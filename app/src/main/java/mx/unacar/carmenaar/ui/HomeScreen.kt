@@ -33,17 +33,19 @@ import mx.unacar.carmenaar.ui.components.BearingDial
 import mx.unacar.carmenaar.ui.components.CarmenCard
 import mx.unacar.carmenaar.ui.components.GpsBadge
 import mx.unacar.carmenaar.ui.components.SectionLabel
+import mx.unacar.carmenaar.ui.components.SeaLevelNoticeCard
 import mx.unacar.carmenaar.ui.theme.CarmenAccent
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
 import mx.unacar.carmenaar.ui.theme.CarmenWarning
 import mx.unacar.carmenaar.ui.theme.ModoTema
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     ubicacion: DeviceLocation,
     fueraDeArea: Boolean,
     heading: Float?,
     cercano: RefugioCercano?,
+    guia: GuiaPeatonal,
     origenManual: Boolean,
     origenLat: Double,
     origenLon: Double,
@@ -72,11 +74,15 @@ fun HomeScreen(
             }
             GpsBadge(ubicacion)
         }
+        SeaLevelNoticeCard()
         CarmenCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Tu ubicación")
                 if (origenManual) {
                     Text("Posición elegida en el mapa", style = MaterialTheme.typography.bodyLarge)
+                    guia.calleOrigen?.let {
+                        Text("Cerca de $it", style = MaterialTheme.typography.titleMedium, color = CarmenAccent)
+                    }
                     Text(formatCoordenadas(origenLat, origenLon), color = CarmenTextDim)
                     OutlinedButton(onClick = onUsarGps) { Text("Usar GPS en su lugar") }
                     OutlinedButton(onClick = onAbrirMapa) { Text("Cambiar punto en el mapa") }
@@ -141,6 +147,37 @@ fun HomeScreen(
                         )
                         Text(instruccionDeGiro(cercano.rumboGrados, heading), Modifier.padding(start = 12.dp))
                     }
+                    val ruta = guia.ruta
+                    if (ruta != null && guia.guiaActiva) {
+                        SectionLabel("Guía por calles")
+                        guia.origenDescripcion()?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = CarmenTextDim)
+                        }
+                        Text(guia.indicacionActual(), style = MaterialTheme.typography.bodyLarge)
+                        if (!ruta.llegada) {
+                            Text(
+                                formatDistanciaYTiempo(ruta.metros) + " por calles",
+                                style = MaterialTheme.typography.bodyMedium, color = CarmenAccent,
+                            )
+                        }
+                        ruta.rumbo?.let { rumbo ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BearingDial(
+                                    relativeBearing = heading?.let {
+                                        GeoUtils.relativeBearing(rumbo, it.toDouble()).toFloat()
+                                    },
+                                    modifier = Modifier.size(40.dp), color = CarmenAccent,
+                                )
+                                Text(
+                                    "Primer tramo: ${instruccionDeGiro(rumbo, heading)}",
+                                    Modifier.padding(start = 12.dp),
+                                )
+                            }
+                        }
+                        TextButton(onClick = onAbrirMapa) { Text("Ver todos los pasos en el mapa") }
+                    } else if (guia.mensaje.isNotBlank() && guia.ruta == null) {
+                        Text(guia.mensaje, style = MaterialTheme.typography.bodySmall, color = CarmenTextDim)
+                    }
                 } else if (fueraDeArea) {
                     Text("El mapa y la guía cubren únicamente Ciudad del Carmen.")
                 } else {
@@ -182,8 +219,8 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Asistente Gemma", style = MaterialTheme.typography.titleMedium)
-                        Text("Actívalo para mostrar el micrófono dentro de la vista AR. Requiere Internet y una clave de AI Studio.",
+                        Text("Asistente de ruta (OpenRouter)", style = MaterialTheme.typography.titleMedium)
+                        Text("Actívalo para mostrar el micrófono dentro de la vista AR. Requiere Internet; la clave ya viene configurada.",
                             color = CarmenTextDim, style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(

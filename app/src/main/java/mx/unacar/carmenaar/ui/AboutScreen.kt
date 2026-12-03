@@ -18,6 +18,7 @@ import mx.unacar.carmenaar.data.CarmenDataset
 import mx.unacar.carmenaar.ui.components.CarmenCard
 import mx.unacar.carmenaar.ui.components.ScreenHeader
 import mx.unacar.carmenaar.ui.components.SectionLabel
+import mx.unacar.carmenaar.ui.components.SeaLevelNoticeCard
 import mx.unacar.carmenaar.ui.theme.CarmenBg
 
 @Composable
@@ -28,9 +29,11 @@ fun AboutScreen(dataset: CarmenDataset, onBack: () -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            SeaLevelNoticeCard()
             InfoCard("Qué hace la app", "Selecciona un refugio de referencia de Carmen por cercanía en línea recta o manualmente. " +
                 "Con la red del mapa incluida, calcula el recorrido por calles, muestra sus giros y recalcula al recibir una nueva ubicación. " +
-                "Puedes elegir un punto de partida en el mapa para consultar una ruta. Para seguirla en AR se requiere GPS preciso.")
+                "Sin GPS puedes elegir tu punto en el mapa: la app muestra la calle más cercana, la dirección y los giros hacia el refugio, " +
+                "y la flecha AR apunta desde ese punto. Con GPS preciso la guía se actualiza mientras caminas.")
             InfoCard("Cámara y orientación por calles", "Una flecha 3D sigue a la cámara y señala el siguiente tramo de la ruta peatonal. " +
                 "No representa niveles de agua ni cotas oficiales. No existe volumen azul ni simulación de inundación. " +
                 "El nombre completo, distancia y rumbo se leen en un panel de alto contraste. Calibra mirando al horizonte " +
@@ -46,9 +49,9 @@ fun AboutScreen(dataset: CarmenDataset, onBack: () -> Unit) {
                 "La cartografía y la red peatonal se extraen de OpenStreetMap durante el desarrollo y se empaquetan con la app. " +
                 "Solo cubren Ciudad del Carmen. Se dibujan con Canvas, sin teselas remotas. " +
                 "La app no envía tu posición ni imágenes de cámara. Si activas el asistente, se envían al proveedor " +
-                "seleccionado (Google AI Studio u OpenRouter) tu pregunta y la instrucción de ruta visible, pero no las coordenadas.\n\nhttps://www.openstreetmap.org/copyright")
-            InfoCard("Asistente opcional", "Puedes elegir Google AI Studio (Gemma) u OpenRouter (router gratuito o modelos de chat gratuitos disponibles) y se requiere Internet y una API key propia del proveedor. " +
-                "Las claves se cifran por separado en este dispositivo con Android Keystore. El catálogo gratuito, sus cupos y disponibilidad pueden cambiar. " +
+                "OpenRouter tu pregunta y la instrucción de ruta visible, pero no las coordenadas.\n\nhttps://www.openstreetmap.org/copyright")
+            InfoCard("Asistente opcional", "Usa OpenRouter (router gratuito o modelos de chat gratuitos disponibles) y requiere Internet. " +
+                "En esta fase de pruebas la clave ya viene configurada en la app. El catálogo gratuito, sus cupos y disponibilidad pueden cambiar. " +
                 "El reconocimiento puede depender del servicio de voz instalado; la respuesta usa la voz española disponible en el teléfono. Desactivar " +
                 "el asistente no afecta al mapa ni a las rutas offline.")
             InfoCard("Catálogo de refugios", "Fuente: ${dataset.meta.fuente}\n" +

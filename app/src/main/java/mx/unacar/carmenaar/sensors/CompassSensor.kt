@@ -47,7 +47,11 @@ fun rememberCompassHeading(): State<Float?> {
         fun publish(degrees: Float) {
             val normalized = (degrees + DECLINACION_MAGNETICA + 360f) % 360f
             smoothed = if (smoothed.isNaN()) normalized else suavizarAngulo(smoothed, normalized)
-            heading.value = smoothed
+            // Evita recomponer toda la app por variaciones imperceptibles a 50 Hz.
+            val anterior = heading.value
+            if (anterior == null || kotlin.math.abs(((smoothed - anterior + 540f) % 360f) - 180f) >= 0.3f) {
+                heading.value = smoothed
+            }
         }
 
         val listener = object : SensorEventListener {
@@ -83,11 +87,12 @@ fun rememberCompassHeading(): State<Float?> {
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
 
+        // SENSOR_DELAY_GAME (~50 Hz) evita que la brújula se quede atrás al girar rápido.
         if (rotationSensor != null) {
-            sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+            sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_GAME)
         } else if (accelerometer != null && magnetometer != null) {
-            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
-            sensorManager.registerListener(listener, magnetometer, SensorManager.SENSOR_DELAY_UI)
+            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+            sensorManager.registerListener(listener, magnetometer, SensorManager.SENSOR_DELAY_GAME)
         }
 
         onDispose {
@@ -124,9 +129,13 @@ private fun suavizarVector(previous: FloatArray?, current: FloatArray): FloatArr
     return FloatArray(current.size) { i -> previous[i] + (current[i] - previous[i]) * factor }
 }
 
-/** Interpolacion circular para evitar saltos entre 359 y 0 grados. */
-private fun suavizarAngulo(previous: Float, current: Float): Float {
-    var delta = ((current - previous + 540f) % 360f) - 180f
-    delta *= 0.18f
-    return (previous + delta + 360f) % 360f
+/**
+ * Interpolacion circular adaptativa, sin saltos entre 359 y 0 grados.
+ * Con giros pequeños (ruido) suaviza mucho; con giros rápidos sigue casi al instante
+ * para que la brújula no se desincronice del movimiento real del teléfono.
+ */
+internal fun suavizarAngulo(previous: Float, current: Float): Float {
+    val delta = ((current - previous + 540f) % 360f) - 180f
+    val factor = (kotlin.math.abs(delta) / 25f).coerceIn(0.12f, 0.9f)
+    return (previous + delta * factor + 360f) % 360f
 }

@@ -47,8 +47,11 @@ import mx.unacar.carmenaar.sensors.hasLocationPermission
 import mx.unacar.carmenaar.sensors.hasPreciseLocationPermission
 import mx.unacar.carmenaar.sensors.rememberCompassHeading
 import mx.unacar.carmenaar.sensors.rememberDeviceLocation
+import mx.unacar.carmenaar.ui.components.SeaLevelNoticeDialog
 import mx.unacar.carmenaar.ui.theme.CarmenBg
 import mx.unacar.carmenaar.ui.theme.CarmenTextDim
+
+private const val PREF_AVISO_NIVEL_MAR = "aviso_nivel_mar_aceptado"
 
 private enum class Pantalla {
     INICIO,
@@ -133,6 +136,23 @@ private fun CarmenApp(
         if (hasLocationPermission(context)) solicitudGps++ else solicitarUbicacion()
     }
 
+    // Advertencia de nivel del mar: se muestra al abrir hasta que la persona la confirma.
+    val preferencias = remember(context) {
+        context.getSharedPreferences("carmen_settings", android.content.Context.MODE_PRIVATE)
+    }
+    var avisoNivelMarPendiente by rememberSaveable {
+        mutableStateOf(!preferencias.getBoolean(PREF_AVISO_NIVEL_MAR, false))
+    }
+
+    // Sin GPS utilizable, abrir AR conserva el punto elegido en el mapa para no perder la guía.
+    val gpsGuiaDisponible = remember { booleanArrayOf(false) }
+    fun prepararOrigenParaAr() {
+        if (gpsGuiaDisponible[0]) {
+            manualLat = null
+            manualLon = null
+        }
+    }
+
     // --- Realidad aumentada: disponibilidad de ARCore y permiso de camara ---
     var arAviso by remember { mutableStateOf<String?>(null) }
     var permisoCamara by remember {
@@ -146,8 +166,7 @@ private fun CarmenApp(
     ) { concedido ->
         permisoCamara = concedido
         if (concedido) {
-            manualLat = null
-            manualLon = null
+            prepararOrigenParaAr()
             pantalla = Pantalla.AR.name
         } else {
             arAviso = "Sin permiso de camara no es posible mostrar la vista de realidad " +
@@ -171,8 +190,7 @@ private fun CarmenApp(
         permisoCamara = context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
         if (permisoCamara) {
-            manualLat = null
-            manualLon = null
+            prepararOrigenParaAr()
             pantalla = Pantalla.AR.name
         } else lanzadorCamara.launch(android.Manifest.permission.CAMERA)
     }
@@ -183,6 +201,7 @@ private fun CarmenApp(
         refreshRequest = solicitudGps,
     )
     val heading by rememberCompassHeading()
+    gpsGuiaDisponible[0] = ubicacion.canGuideWalking
 
 
     // Colonia cercana para etiquetas y consulta demostrativa sin señal; nunca sustituye al marcador GPS.
@@ -233,7 +252,7 @@ private fun CarmenApp(
         origen = if (origenReal) Coordenada(origenLat, origenLon) else null,
         destino = destino?.refugio,
         manual = origenManual,
-        activo = pantallaActual in listOf(Pantalla.MAPA, Pantalla.AR, Pantalla.RADAR),
+        activo = pantallaActual in listOf(Pantalla.INICIO, Pantalla.MAPA, Pantalla.AR, Pantalla.RADAR),
         mapaInvalido = mapaResultado?.isFailure == true,
         gpsEnVivo = !origenManual && ubicacion.canGuideWalking,
         avisoUbicacion = if (origenManual) null else ubicacion.walkingLocationNotice,
@@ -251,7 +270,12 @@ private fun CarmenApp(
             ruta.pasos.getOrNull(1)?.let {
                 appendLine("Indicación posterior: ${it.indicacion}.")
             }
-            appendLine(if (guia.enVivo) "Guía calculada con GPS." else "Ruta en vista previa, no es seguimiento GPS.")
+            appendLine(when {
+                guia.enVivo -> "Guía calculada con GPS."
+                guia.manual -> "Guía calculada desde el punto elegido en el mapa, sin seguimiento GPS."
+                else -> "Ruta en vista previa, no es seguimiento GPS."
+            })
+            guia.calleOrigen?.let { appendLine("Calle más cercana al origen: $it.") }
         }
     }.trim()
 
@@ -268,6 +292,10 @@ private fun CarmenApp(
             contextoAsistente = contextoAsistente,
             onActualizarUbicacion = { actualizarUbicacion() },
             onSolicitarUbicacion = if (!ubicacion.precisePermissionGranted) ({ solicitarUbicacion() }) else null,
+            onUsarGps = if (origenManual && ubicacion.canGuideWalking) ({
+                manualLat = null
+                manualLon = null
+            }) else null,
             onBack = { pantalla = Pantalla.INICIO.name },
         )
 
@@ -283,6 +311,7 @@ private fun CarmenApp(
                     fueraDeArea = fueraDeArea,
                     heading = heading,
                     cercano = cercano,
+                    guia = guia,
                     origenManual = origenManual,
                     origenLat = origenLat,
                     origenLon = origenLon,
@@ -367,6 +396,13 @@ private fun CarmenApp(
         }
     }
 
+
+    if (avisoNivelMarPendiente) {
+        SeaLevelNoticeDialog(onAceptar = {
+            avisoNivelMarPendiente = false
+            preferencias.edit().putBoolean(PREF_AVISO_NIVEL_MAR, true).apply()
+        })
+    }
 
     if (arAviso != null) {
         AlertDialog(

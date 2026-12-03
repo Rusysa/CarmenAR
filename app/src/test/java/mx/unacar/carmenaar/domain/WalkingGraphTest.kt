@@ -49,6 +49,18 @@ class WalkingGraphTest {
     }
 
     @Test
+    fun `punto manual lejos de la calle obtiene direccion e instrucciones`() {
+        val red = red(via("Avenida Norte", listOf(1, 2, 3), listOf(sur, cruce, norte)))
+        // ~150 m al oeste de la avenida: fuera del margen GPS, dentro del margen manual.
+        val enManzana = Coordenada(18.6405, -91.8214)
+        assertNull(red.calcular(enManzana, norte))
+        val ruta = requireNotNull(red.calcular(enManzana, norte, maxAjusteOrigen = 400.0))
+        assertTrue(ruta.pasos.first().indicacion.contains("Avenida Norte"))
+        assertEquals(90.0, requireNotNull(ruta.rumbo), 5.0)
+        assertEquals("Avenida Norte", red.calleCercana(enManzana)?.first)
+    }
+
+    @Test
     fun `no habilita rutas con el extracto antiguo sin nodos`() {
         val red = red(LineaMapa("residential", listOf(sur, cruce)))
         assertTrue(!red.disponible)

@@ -110,7 +110,10 @@ internal fun RadarScreen(
                         if (ruta == null) Text(guia.mensaje)
                         else {
                             guia.avisoUbicacion?.let { Text(it, color = CarmenWarning) }
-                            if (guia.enVivo) {
+                            if (guia.guiaActiva) {
+                                guia.origenDescripcion()?.let {
+                                    Text(it, style = MaterialTheme.typography.labelSmall, color = CarmenTextDim)
+                                }
                                 Text(guia.indicacionActual())
                                 ruta.rumbo?.let { Text(instruccionDeGiro(it, heading)) }
                                 if (!ruta.llegada) Text("${GeoUtils.formatDistance(ruta.metros)} por calles")

@@ -33,7 +33,7 @@ La persona necesita distinguir su ubicación real de una consulta manual o de re
 
 ### Continuidad local
 
-El mapa, la red y refugios deben venir empaquetados para que la función básica abra sin una descarga inicial. Una conexión puede ser necesaria para funciones externas opcionales, como Gemma, pero su fallo no debe bloquear la navegación local.
+El mapa, la red y refugios deben venir empaquetados para que la función básica abra sin una descarga inicial. Una conexión puede ser necesaria para funciones externas opcionales, como el asistente de OpenRouter, pero su fallo no debe bloquear la navegación local.
 
 ### Cámara y legibilidad
 

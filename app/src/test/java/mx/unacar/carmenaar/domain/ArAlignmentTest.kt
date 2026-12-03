@@ -28,6 +28,13 @@ class ArAlignmentTest {
             ArAlignment.targetRotation(despues, 60.0), 0.001f)
     }
 
+    @Test fun rumboDesdePoseArDeshaceLaCalibracion() {
+        val offset = ArAlignment.northOffset(25f, 350f)
+        assertEquals(350f, ArAlignment.geographicHeading(25f, offset), 0.001f)
+        // Girar la cámara 90° en ARCore equivale a girar 90° respecto al norte, sin brújula.
+        assertEquals(80f, ArAlignment.geographicHeading(115f, offset), 0.001f)
+    }
+
     @Test fun noCalibraMirandoVerticalmente() {
         assertFalse(ArAlignment.canCalibrate(0f, 0f))
         assertFalse(ArAlignment.canCalibrate(0.1f, 0.1f))

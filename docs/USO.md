@@ -46,13 +46,13 @@ Servicios de Google Play para RA deben estar instalados y ser compatibles. Carme
 
 ## Asistente opcional
 
-1. En la parte inferior de Inicio, activa **Asistente Gemma**.
-2. Abre AR y toca el botón de micrófono. La primera vez, añade una API key propia del proveedor elegido dentro de la app; queda cifrada localmente con Android Keystore.
-3. Elige **Google AI Studio** o **OpenRouter**. Google permite `Gemma 4 31B` y `Gemma 4 26B A4B`. OpenRouter ofrece `openrouter/free` (elige un modelo gratuito disponible automáticamente) o carga su lista actual de modelos chat gratis y permite elegir uno.
+1. En la parte inferior de Inicio, activa **Asistente de ruta (OpenRouter)**.
+2. Abre AR y toca el botón de micrófono. En esta fase de pruebas la clave de OpenRouter ya viene integrada en el APK (se toma de `OPENROUTER_API_KEY` en `local.properties` al compilar).
+3. Elige el modelo. OpenRouter ofrece `openrouter/free` (elige un modelo gratuito disponible automáticamente) o carga su lista actual de modelos chat gratis y permite elegir uno.
 4. Toca **Hablar** y concede el permiso de micrófono cuando Android lo pida, o escribe la pregunta. Se solicita reconocimiento `es-MX`.
 5. El modelo recibe la pregunta y el contexto textual de ruta mostrado, no las coordenadas GPS ni audio de cámara. La respuesta puede leerse con una voz española instalada, priorizando locales de México/Latinoamérica.
 
-El asistente requiere internet y no es necesario para el mapa o el cálculo de ruta. El reconocimiento del sistema puede usar el proveedor de voz configurado en Android. No escribas o dictes datos personales; Google y OpenRouter/proveedores modelo aplican políticas de tratamiento distintas. Las cuotas gratuitas pueden limitarse o cambiar. Una API key integrada en un APK puede extraerse: no la subas a GitHub ni la compartas. Revoca cualquier clave que se haya expuesto.
+El asistente requiere internet y no es necesario para el mapa o el cálculo de ruta. El reconocimiento del sistema puede usar el proveedor de voz configurado en Android. No escribas o dictes datos personales; OpenRouter y los proveedores de modelos aplican políticas de tratamiento distintas. Las cuotas gratuitas pueden limitarse o cambiar. La clave integrada en el APK puede extraerse: no subas `local.properties` a GitHub ni compartas el APK fuera del grupo de pruebas. Revoca cualquier clave que se haya expuesto.
 
 ## Licencias y avisos
 

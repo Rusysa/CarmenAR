@@ -44,7 +44,7 @@ internal class WalkingGraph(mapa: MapaCarmen) {
                 if (metros < 0.1) continue
                 puntos[a] = inicio
                 puntos[b] = fin
-                val nombre = via.nombre.ifBlank { if (via.tipo == "steps") "las escaleras" else "el tramo sin nombre" }
+                val nombre = via.nombre.ifBlank { if (via.tipo == "steps") "las escaleras" else SIN_NOMBRE }
                 if (via.sentidoPeatonal >= 0) agregar(conexiones, Arista(a, b, metros, nombre))
                 if (via.sentidoPeatonal <= 0) agregar(conexiones, Arista(b, a, metros, nombre))
                 add(Tramo(a, b, inicio, fin, metros, nombre, via.sentidoPeatonal))
@@ -55,9 +55,21 @@ internal class WalkingGraph(mapa: MapaCarmen) {
     val disponible: Boolean get() = tramos.isNotEmpty()
     fun contiene(p: Coordenada) = meta.contiene(p.lat, p.lon)
 
-    fun calcular(origen: Coordenada, destino: Coordenada): RutaPeatonal? {
+    /** Nombre de la calle más cercana al punto y distancia en metros, si hay alguna con nombre. */
+    fun calleCercana(punto: Coordenada, maxMetros: Double = 250.0): Pair<String, Double>? {
+        if (!contiene(punto)) return null
+        val ajuste = ajustar(punto)?.takeIf { it.distancia <= maxMetros } ?: return null
+        val nombre = ajuste.tramo.nombre.takeUnless { it == SIN_NOMBRE } ?: return null
+        return nombre to ajuste.distancia
+    }
+
+    /**
+     * @param maxAjusteOrigen distancia máxima del origen a la red. Con GPS se mantiene estricta;
+     * un punto elegido a mano puede caer dentro de una manzana y se acepta más lejos.
+     */
+    fun calcular(origen: Coordenada, destino: Coordenada, maxAjusteOrigen: Double = 45.0): RutaPeatonal? {
         if (!contiene(origen) || !contiene(destino)) return null
-        val inicio = ajustar(origen)?.takeIf { it.distancia <= 45 } ?: return null
+        val inicio = ajustar(origen)?.takeIf { it.distancia <= maxAjusteOrigen } ?: return null
         val fin = ajustar(destino)?.takeIf { it.distancia <= 100 } ?: return null
         val extras = HashMap<Long, MutableList<Arista>>()
         val a = inicio.tramo
@@ -141,7 +153,11 @@ internal class WalkingGraph(mapa: MapaCarmen) {
             else -> rumbo(inicio.punto, objetivo ?: fin.punto)
         }
         val guia = buildList {
-            if (inicio.distancia > 12) add(PasoPeatonal("Acércate al tramo peatonal si puedes hacerlo con seguridad", inicio.distancia))
+            if (inicio.distancia > 12) add(PasoPeatonal(
+                if (inicio.tramo.nombre == SIN_NOMBRE) "Acércate al tramo peatonal si puedes hacerlo con seguridad"
+                else "Dirígete hacia ${inicio.tramo.nombre} si puedes hacerlo con seguridad",
+                inicio.distancia,
+            ))
             if (!cerca) addAll(pasos)
             add(PasoPeatonal(
                 if (fin.distancia > 12) "Fin de la ruta por calles. Confirma la entrada del refugio" else "Llegada al punto del refugio",
@@ -175,6 +191,7 @@ internal class WalkingGraph(mapa: MapaCarmen) {
     private companion object {
         const val INICIO = -1L
         const val FIN = -2L
+        const val SIN_NOMBRE = "el tramo sin nombre"
         fun agregar(grafo: MutableMap<Long, MutableList<Arista>>, arista: Arista) {
             grafo.getOrPut(arista.a) { mutableListOf() }.add(arista)
         }

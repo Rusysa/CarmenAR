@@ -1,4 +1,16 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+/**
+ * Clave de OpenRouter para la fase de pruebas. Se lee de local.properties (ignorado por git)
+ * o de la variable de entorno OPENROUTER_API_KEY, para que nunca quede en el repositorio.
+ * Ojo: al ir dentro del APK, cualquiera con el APK puede extraerla.
+ */
+val openRouterApiKey: String = run {
+    val local = Properties()
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(local::load)
+    local.getProperty("OPENROUTER_API_KEY") ?: System.getenv("OPENROUTER_API_KEY") ?: ""
+}
 
 plugins {
     id("com.android.application")
@@ -15,6 +27,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0.0"
+        buildConfigField("String", "OPENROUTER_API_KEY", "\"${openRouterApiKey.trim()}\"")
 
         ndk {
             // arm64 para dispositivos reales, x86_64 para el emulador de desarrollo.
@@ -51,7 +64,7 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = false
+        buildConfig = true
     }
 
     packaging {

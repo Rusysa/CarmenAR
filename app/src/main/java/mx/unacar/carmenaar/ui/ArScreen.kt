@@ -1,5 +1,12 @@
 package mx.unacar.carmenaar.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,6 +36,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,34 +49,56 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.google.ar.core.Config
+import com.google.ar.core.Frame
 import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
+import com.google.android.filament.MaterialInstance
 import io.github.sceneview.ar.ARSceneView
 import io.github.sceneview.ar.rememberARCameraNode
+import io.github.sceneview.material.setColor
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
+import io.github.sceneview.math.Scale
 import io.github.sceneview.math.Size
+import io.github.sceneview.node.Node as SceneNode
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberMaterialLoader
+import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.sin
 import mx.unacar.carmenaar.domain.ArAlignment
 import mx.unacar.carmenaar.domain.ArHeadingCalibration
 import mx.unacar.carmenaar.domain.GeoUtils
 import mx.unacar.carmenaar.domain.RefugioCercano
+import mx.unacar.carmenaar.ui.components.AVISO_NIVEL_MAR_CORTO
 
 private val HudBackground = Color(0xFF101820)
-private val ArrowColor = Color(0xFF7EE787)
+private val ColorAlineado = Color(0xFF39FF88)
+private val ColorAlineadoBase = Color(0xFF16B862)
+private val ColorGiro = Color(0xFFFFC233)
+private val ColorGiroBase = Color(0xFFE08A00)
+private val ColorLlegada = Color(0xFF4FD8FF)
+private val ColorLlegadaBase = Color(0xFF1C8FC4)
+
+/** Qué representa la flecha 3D en cada momento. */
+private enum class ModoFlecha { RUTA, LINEA_RECTA, LLEGADA }
+
+/** Grados de diferencia con el rumbo dentro de los cuales se considera que vas de frente. */
+private const val TOLERANCIA_ALINEADO = 20f
 
 /** Orientación por calles al refugio en Realidad Aumentada. */
 @Composable
@@ -75,29 +110,44 @@ internal fun ArScreen(
     contextoAsistente: String,
     onActualizarUbicacion: () -> Unit,
     onSolicitarUbicacion: (() -> Unit)?,
+    onUsarGps: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     val engine = rememberEngine()
     val materialLoader = rememberMaterialLoader(engine)
     val cameraNode = rememberARCameraNode(engine)
-    val arrowMaterial = remember(materialLoader) {
-        materialLoader.createUnlitColorInstance(ArrowColor)
+    val materiales = remember(materialLoader) {
+        MaterialesFlecha(
+            punta = materialLoader.createUnlitColorInstance(ColorAlineado),
+            cuerpo = materialLoader.createUnlitColorInstance(ColorAlineadoBase),
+            halo = materialLoader.createUnlitColorInstance(ColorAlineado.copy(alpha = 0.26f)),
+            chevron = materialLoader.createUnlitColorInstance(ColorAlineado),
+            anillo = materialLoader.createUnlitColorInstance(ColorAlineado.copy(alpha = 0.5f)),
+            meta = materialLoader.createUnlitColorInstance(ColorLlegada),
+        )
     }
-    val shaftMaterial = remember(materialLoader) {
-        materialLoader.createUnlitColorInstance(Color(0xFF25984F))
+    val flecha3d = remember { Flecha3d() }
+
+    // Qué debe señalar la flecha. La ruta por calles tiene prioridad; si no hay ruta
+    // utilizable se apunta en línea recta al refugio para que la flecha nunca desaparezca.
+    val ruta = guia.ruta
+    val (modo, rumboObjetivo) = when {
+        ruta != null && guia.guiaActiva && ruta.llegada -> ModoFlecha.LLEGADA to null
+        ruta != null && guia.guiaActiva && ruta.rumbo != null -> ModoFlecha.RUTA to ruta.rumbo
+        cercano != null && cercano.distanciaM <= 15.0 -> ModoFlecha.LLEGADA to null
+        cercano != null -> ModoFlecha.LINEA_RECTA to cercano.rumboGrados
+        else -> null to null
     }
-    var posicionFlecha by remember { mutableStateOf<Position?>(null) }
-    var giroFlecha by remember { mutableStateOf<Float?>(null) }
-    // Posición en el campo visual; no requiere detectar ni fijar el suelo.
-    val centroVisual = remember { floatArrayOf(0f, -0.24f, -1.65f) }
-    val centroMundo = remember { FloatArray(3) }
-    val rutaEnVivo = guia.ruta.takeIf { guia.enVivo }
-    val rumboRuta = rutaEnVivo?.rumbo
-    val rumboRutaActual by rememberUpdatedState(rumboRuta)
+    val modoActual by rememberUpdatedState(modo)
+    val rumboActual by rememberUpdatedState(rumboObjetivo)
     val headingActual by rememberUpdatedState(heading)
-    val pasoActual = if (guia.ruta != null && !guia.enVivo) {
-        guia.avisoUbicacion ?: "Usa el GPS para seguir la ruta en vivo."
-    } else guia.indicacionActual()
+    val pasoActual = when {
+        guia.guiaActiva -> guia.indicacionActual()
+        modo == ModoFlecha.LINEA_RECTA && cercano != null ->
+            "Sigue la flecha · ${GeoUtils.formatDistance(cercano.distanciaM)} en línea recta"
+        modo == ModoFlecha.LLEGADA -> "Estás junto al refugio"
+        else -> guia.avisoUbicacion ?: guia.mensaje.ifBlank { "Elige tu punto en el mapa o activa el GPS." }
+    }
     val calibracion = remember { ArHeadingCalibration() }
     var norteAr by remember { mutableStateOf<Float?>(null) }
     var calibrarSolicitado by remember { mutableStateOf(true) }
@@ -105,10 +155,20 @@ internal fun ArScreen(
     var falloTracking by remember { mutableStateOf<TrackingFailureReason?>(null) }
     var errorSesion by remember { mutableStateOf<String?>(null) }
     var puedeCalibrar by remember { mutableStateOf(false) }
+    // Rumbo derivado de la pose de ARCore: el mismo dato que orienta la flecha 3D.
+    var headingAr by remember { mutableStateOf<Float?>(null) }
+    val calibrado = norteAr != null && !calibrarSolicitado && tracking == TrackingState.TRACKING
+    // Brújula 2D y flecha 3D comparten la misma fuente una vez calibrado el rumbo.
+    val headingVista = headingAr ?: heading
 
     // Control de menú compactado dentro de la vista de cámara
     var panelCompacto by remember { mutableStateOf(true) }
     var asistenteAbierto by remember { mutableStateOf(false) }
+    // Con el chat del asistente abierto se pausa la sesión ARCore: libera la cámara y el
+    // bucle de render deja de dibujar. La escena y la calibración se conservan.
+    val arLifecycle = rememberLifecyclePausable(pausado = asistenteAbierto)
+    // Tras una pausa ARCore puede relocalizarse con otro origen; se comprueba el norte.
+    var verificarTrasPausa by remember { mutableStateOf(false) }
 
     val view = LocalView.current
     DisposableEffect(view) {
@@ -129,10 +189,11 @@ internal fun ArScreen(
             cameraNode = cameraNode,
             planeRenderer = false,
             planeFindingMode = Config.PlaneFindingMode.DISABLED,
+            lifecycle = arLifecycle,
             onSessionCreated = {
                 norteAr = null
-                posicionFlecha = null
-                giroFlecha = null
+                headingAr = null
+                flecha3d.ocultar()
                 tracking = TrackingState.PAUSED
                 falloTracking = null
                 puedeCalibrar = false
@@ -140,73 +201,130 @@ internal fun ArScreen(
                 calibrarSolicitado = true
                 errorSesion = null
             },
-            onSessionResumed = { errorSesion = null },
+            onSessionResumed = {
+                errorSesion = null
+                verificarTrasPausa = true
+            },
+            onSessionPaused = { flecha3d.ocultar() },
             onSessionFailed = { error ->
+                flecha3d.ocultar()
                 errorSesion = "No se pudo iniciar la cámara AR: ${error.message ?: error.javaClass.simpleName}. " +
                     "Se requiere un equipo compatible con Servicios de Google Play para RA ya preparados. " +
                     "El mapa y la brújula siguen disponibles sin conexión."
             },
             onTrackingFailureChanged = { falloTracking = it },
-            onSessionUpdated = { _, frame ->
-                tracking = frame.camera.trackingState
+            onSessionUpdated = actualizar@{ _, frame ->
+                val estado = frame.camera.trackingState
+                tracking = estado
+                val rastreando = estado == TrackingState.TRACKING
                 val ejeZ = frame.camera.pose.zAxis
-                val rumbo = headingActual?.takeIf { it.isFinite() }
-                puedeCalibrar = tracking == TrackingState.TRACKING && rumbo != null &&
-                    ArAlignment.canCalibrate(ejeZ[0], ejeZ[2])
+                val horizontal = ArAlignment.canCalibrate(ejeZ[0], ejeZ[2])
+                val rumboCamara = ArAlignment.cameraBearing(ejeZ[0], ejeZ[2])
+                val brujula = headingActual?.takeIf { it.isFinite() }
+                puedeCalibrar = rastreando && brujula != null && horizontal
                 if (calibrarSolicitado) {
                     if (puedeCalibrar) {
-                        calibracion.sample(
-                            ArAlignment.cameraBearing(ejeZ[0], ejeZ[2]), rumbo!!, frame.timestamp,
-                        )?.let { norte ->
+                        calibracion.sample(rumboCamara, brujula!!, frame.timestamp)?.let { norte ->
                             norteAr = norte
                             calibrarSolicitado = false
                         }
                     } else calibracion.reset()
                 }
                 val norte = norteAr
-                val rumboPeatonal = rumboRutaActual
-                if (tracking == TrackingState.TRACKING && norte != null && !calibrarSolicitado &&
-                    rumboPeatonal != null
-                ) {
-                    // La pose orientada al display compensa el giro físico del teléfono
-                    // y mantiene el indicador dentro del encuadre también en horizontal.
-                    frame.camera.displayOrientedPose.transformPoint(centroVisual, 0, centroMundo, 0)
-                    posicionFlecha = Position(centroMundo[0], centroMundo[1], centroMundo[2])
-                    val objetivo = ArAlignment.targetRotation(norte, rumboPeatonal)
-                    val giro = giroFlecha
-                    if (giro == null) giroFlecha = objetivo
-                    else {
-                        val delta = GeoUtils.relativeBearing(objetivo.toDouble(), giro.toDouble()).toFloat()
-                        if (abs(delta) > 0.4f) giroFlecha = giro + delta * 0.22f
-                    }
-                } else {
-                    posicionFlecha = null
-                    giroFlecha = null
+                if (!rastreando || norte == null || calibrarSolicitado) {
+                    if (norte == null || calibrarSolicitado) verificarTrasPausa = false
+                    headingAr = null
+                    flecha3d.ocultar()
+                    return@actualizar
                 }
+                // Rumbo de la vista desde la pose de ARCore, sin el retraso del magnetómetro.
+                // Mirando al suelo se usa el borde superior de la pantalla como "adelante".
+                val rumboVista = if (horizontal) rumboCamara else {
+                    val ejeY = frame.camera.displayOrientedPose.yAxis
+                    if (ArAlignment.canCalibrate(-ejeY[0], -ejeY[2])) {
+                        ArAlignment.cameraBearing(-ejeY[0], -ejeY[2])
+                    } else null
+                }
+                val nuevo = rumboVista?.let { ArAlignment.geographicHeading(it, norte) }
+                if (verificarTrasPausa && horizontal && nuevo != null && brujula != null) {
+                    verificarTrasPausa = false
+                    if (abs(diferenciaAngular(nuevo, brujula)) > 25f) {
+                        // El mundo AR cambió durante la pausa: recalibrar en lugar de mentir.
+                        norteAr = null
+                        headingAr = null
+                        calibracion.reset()
+                        calibrarSolicitado = true
+                        flecha3d.ocultar()
+                        return@actualizar
+                    }
+                }
+                val previo = headingAr
+                if (nuevo == null || previo == null || abs(diferenciaAngular(nuevo, previo)) >= 0.5f) {
+                    headingAr = nuevo
+                }
+                flecha3d.actualizar(frame, norte, modoActual, rumboActual, nuevo ?: brujula, materiales)
             },
         ) {
-            val posicion = posicionFlecha
-            val giro = giroFlecha
-            // Mantener la malla en escena incluso durante un recálculo o pausa de tracking.
-            Node(
-                position = posicion ?: Position(0f, 0f, 0f),
-                rotation = Rotation(y = giro ?: 0f),
-                isVisible = posicion != null && giro != null && rumboRuta != null &&
-                    norteAr != null && !calibrarSolicitado && tracking == TrackingState.TRACKING && errorSesion == null,
-            ) {
-                CubeNode(
-                    size = Size(0.16f, 0.095f, 0.38f),
-                    position = Position(z = 0.09f),
-                    materialInstance = shaftMaterial,
+            // Los nodos se crean una sola vez; su transformación se escribe en cada cuadro
+            // desde onSessionUpdated, antes de renderizar, para que nunca se retrasen
+            // respecto a la cámara aunque el teléfono se mueva rápido.
+            Node(isVisible = false, apply = { flecha3d.raiz = this }) {
+                Node(apply = { flecha3d.halo = this }) {
+                    CubeNode(
+                        size = Size(0.20f, 0.11f, 0.44f),
+                        position = Position(z = 0.10f),
+                        materialInstance = materiales.halo,
+                    )
+                    ConeNode(
+                        radius = 0.23f, height = 0.42f, sideCount = 4,
+                        position = Position(z = -0.25f),
+                        rotation = Rotation(x = -90f),
+                        scale = Scale(1f, 1f, 0.55f),
+                        materialInstance = materiales.halo,
+                    )
+                }
+                Node(apply = { flecha3d.flecha = this }) {
+                    CubeNode(
+                        size = Size(0.13f, 0.065f, 0.36f),
+                        position = Position(z = 0.10f),
+                        materialInstance = materiales.cuerpo,
+                    )
+                    ConeNode(
+                        radius = 0.17f, height = 0.32f, sideCount = 4,
+                        position = Position(z = -0.24f),
+                        rotation = Rotation(x = -90f),
+                        scale = Scale(1f, 1f, 0.45f),
+                        materialInstance = materiales.punta,
+                    )
+                }
+                for (i in flecha3d.chevrones.indices) {
+                    ConeNode(
+                        radius = 0.075f, height = 0.10f, sideCount = 4,
+                        rotation = Rotation(x = -90f),
+                        scale = Scale(1f, 1f, 0.35f),
+                        materialInstance = materiales.chevron,
+                        apply = { flecha3d.chevrones[i] = this },
+                    )
+                }
+                TorusNode(
+                    majorRadius = 0.28f, minorRadius = 0.012f,
+                    position = Position(y = -0.07f),
+                    materialInstance = materiales.anillo,
+                    apply = { flecha3d.anillo = this },
                 )
-                ConeNode(
-                    radius = 0.16f,
-                    height = 0.30f,
-                    sideCount = 4,
-                    position = Position(z = -0.245f),
-                    rotation = Rotation(x = -90f),
-                    materialInstance = arrowMaterial,
-                )
+                Node(apply = { flecha3d.meta = this }) {
+                    ConeNode(
+                        radius = 0.13f, height = 0.20f, sideCount = 4,
+                        position = Position(y = 0.10f),
+                        materialInstance = materiales.meta,
+                    )
+                    ConeNode(
+                        radius = 0.13f, height = 0.20f, sideCount = 4,
+                        position = Position(y = -0.10f),
+                        rotation = Rotation(x = 180f),
+                        materialInstance = materiales.meta,
+                    )
+                }
             }
         }
 
@@ -216,15 +334,19 @@ internal fun ArScreen(
             colors = ButtonDefaults.buttonColors(containerColor = HudBackground, contentColor = Color.White),
         ) { Text("Volver") }
 
-        if (rumboRuta != null && heading != null && errorSesion == null) {
+        // Bajo el chat no se ve el HUD: sin él no corren sus animaciones infinitas.
+        val mostrarOverlay = !asistenteAbierto && errorSesion == null && headingVista != null &&
+            (rumboObjetivo != null || modo == ModoFlecha.LLEGADA)
+        if (mostrarOverlay) {
             FlechaRefugioOverlay(
-                rumbo = rumboRuta,
+                rumbo = rumboObjetivo,
                 paso = pasoActual,
-                heading = heading,
+                heading = headingVista,
+                sincronizadaAr = headingAr != null,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 12.dp, start = 88.dp, end = 12.dp)
+                    .padding(top = 12.dp, start = 96.dp, end = 12.dp)
                     .fillMaxWidth(),
             )
         }
@@ -235,11 +357,11 @@ internal fun ArScreen(
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
                     .padding(
-                        top = if (rumboRuta != null && heading != null) 86.dp else 12.dp,
+                        top = if (mostrarOverlay) 96.dp else 12.dp,
                         end = 12.dp,
                     )
                     .semantics { contentDescription = "Preguntar al asistente por voz" },
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = ArrowColor),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ColorAlineado),
             ) {
                 Text("🎙")
             }
@@ -252,14 +374,33 @@ internal fun ArScreen(
             }
         }
 
+        if (!asistenteAbierto && errorSesion == null && !calibrado && rumboObjetivo != null) {
+            CalibracionIndicador(
+                mensaje = when {
+                    heading == null -> "Brújula no disponible"
+                    tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
+                    else -> "Mira al horizonte y mantén el teléfono quieto…"
+                },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
+        val textoModo = when {
+            guia.guiaActiva && guia.manual -> "Guía desde tu punto elegido · sin seguimiento GPS"
+            guia.guiaActiva -> "Guía GPS en vivo"
+            modo == ModoFlecha.LINEA_RECTA -> "Dirección en línea recta al refugio"
+            else -> null
+        }
+
         // Panel inferior compactable dentro de la propia vista de cámara
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter)
                 .navigationBarsPadding().padding(12.dp).fillMaxWidth()
                 .then(if (!panelCompacto) Modifier.heightIn(max = panelMaxHeight) else Modifier),
-            shape = RoundedCornerShape(12.dp),
-            color = HudBackground,
+            shape = RoundedCornerShape(16.dp),
+            color = HudBackground.copy(alpha = 0.92f),
             contentColor = Color.White,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
         ) {
             if (panelCompacto) {
                 Row(
@@ -274,20 +415,15 @@ internal fun ArScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(pasoActual, style = MaterialTheme.typography.bodyMedium, color = ArrowColor)
+                        Text(pasoActual, style = MaterialTheme.typography.bodyMedium, color = ColorAlineado)
+                        textoModo?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+                        }
                         if (errorSesion != null) {
                             Text(errorSesion!!, style = MaterialTheme.typography.bodySmall)
-                        } else if (rumboRuta != null && tracking != TrackingState.TRACKING) {
-                            Text(trackingMensaje(falloTracking), style = MaterialTheme.typography.bodySmall)
-                        } else if (rumboRuta != null && (norteAr == null || calibrarSolicitado)) {
-                            Text(
-                                if (heading == null) "Brújula no disponible."
-                                else "Mira al horizonte y mantén el teléfono quieto para activar la flecha 3D.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
                         }
-                        rutaEnVivo?.takeUnless { it.llegada }?.let {
-                            Text("${GeoUtils.formatDistance(it.metros)} por calles", style = MaterialTheme.typography.bodySmall)
+                        ruta?.takeIf { guia.guiaActiva && !it.llegada }?.let {
+                            Text("${formatDistanciaYTiempo(it.metros)} por calles", style = MaterialTheme.typography.bodySmall)
                         }
                         if (guia.enVivo) guia.avisoUbicacion?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall)
@@ -295,7 +431,7 @@ internal fun ArScreen(
                     }
                     TextButton(
                         onClick = { panelCompacto = false },
-                        colors = ButtonDefaults.textButtonColors(contentColor = ArrowColor),
+                        colors = ButtonDefaults.textButtonColors(contentColor = ColorAlineado),
                     ) {
                         Text("Opciones ▲")
                     }
@@ -311,47 +447,54 @@ internal fun ArScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (guia.enVivo) "Orientación al refugio" else "Guía en pausa",
+                            text = if (guia.guiaActiva || modo != null) "Orientación al refugio" else "Guía en pausa",
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.semantics { heading() },
                         )
                         TextButton(
                             onClick = { panelCompacto = true },
-                            colors = ButtonDefaults.textButtonColors(contentColor = ArrowColor),
+                            colors = ButtonDefaults.textButtonColors(contentColor = ColorAlineado),
                         ) {
                             Text("Compactar ▼")
                         }
                     }
                     cercano?.let { Text(it.refugio.nombre, style = MaterialTheme.typography.titleMedium) }
-                    Text(pasoActual, color = ArrowColor)
-                    if (!guia.enVivo) {
+                    Text(pasoActual, color = ColorAlineado)
+                    textoModo?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    guia.calleOrigen?.let {
+                        Text("Punto de partida cerca de $it", style = MaterialTheme.typography.bodySmall)
+                    }
+                    ruta?.takeIf { guia.guiaActiva }?.pasos?.getOrNull(1)?.let {
+                        Text("Después: ${it.indicacion}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (guia.manual) {
+                        Text(
+                            "La flecha parte del punto que marcaste en el mapa. Si caminas, vuelve a marcar " +
+                                "tu punto o activa el GPS para actualizar la guía.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        onUsarGps?.let { TextButton(onClick = it) { Text("Usar GPS en vivo") } }
+                    } else if (!guia.enVivo) {
                         TextButton(onClick = onSolicitarUbicacion ?: onActualizarUbicacion) {
                             Text(if (onSolicitarUbicacion != null) "Permisos de ubicación" else "Actualizar GPS")
                         }
                     }
-                    rumboRuta?.let { Text(instruccionDeGiro(it, heading)) }
-                    Text("La ruta no detecta inundaciones ni cierres. Sigue las indicaciones de Protección Civil.",
-                        style = MaterialTheme.typography.bodySmall)
+                    rumboObjetivo?.let { Text(instruccionDeGiro(it, headingVista)) }
                     Text(
                         text = when {
                             errorSesion != null -> errorSesion!!
                             tracking != TrackingState.TRACKING -> trackingMensaje(falloTracking)
-                            norteAr != null && !calibrarSolicitado -> "Rumbo AR calibrado."
+                            calibrado -> "Rumbo AR calibrado. La brújula superior y la flecha 3D usan la misma referencia."
                             heading == null -> "La brújula no está disponible; comprueba los sensores del dispositivo."
-                            else -> "Mantén el teléfono quieto un momento para alinear la flecha con la brújula."
+                            else -> "Apunta hacia adelante y mantén el teléfono quieto al menos 1,2 s. Evita metales."
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = when {
-                            heading == null -> "Brújula no disponible: no se puede alinear el rumbo AR."
-                            norteAr == null || calibrarSolicitado -> "Apunta hacia adelante y mantén el teléfono quieto al menos 1,2 s. Evita metales."
-                            else -> "Rumbo AR calibrado. Recalibra si la dirección parece desviada."
-                        },
                     )
                     Button(
                         onClick = {
                             norteAr = null
+                            headingAr = null
+                            flecha3d.ocultar()
                             calibracion.reset()
                             calibrarSolicitado = true
                         },
@@ -359,16 +502,186 @@ internal fun ArScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(if (norteAr == null) "Alinear rumbo" else "Recalibrar rumbo") }
                     Text(
-                        "La flecha 3D indica el rumbo del siguiente tramo peatonal del mapa. " +
-                            "La ruta no detecta inundaciones ni cierres.",
+                        "Verde: vas en la dirección correcta. Ámbar: gira hasta que la flecha se ponga verde. " +
+                            "Azul: llegaste al refugio.",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    Text(
+                        "La ruta no detecta inundaciones ni cierres. Sigue las indicaciones de Protección Civil.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(AVISO_NIVEL_MAR_CORTO, style = MaterialTheme.typography.bodySmall, color = ColorGiro)
                     Spacer(Modifier.padding(bottom = 4.dp))
                 }
             }
         }
     }
 }
+
+/** LifecycleOwner propio para la vista AR, independiente del de la actividad. */
+private class ArLifecycleOwner : LifecycleOwner {
+    val registry = LifecycleRegistry(this)
+    override val lifecycle: Lifecycle get() = registry
+}
+
+/**
+ * Ciclo de vida que sigue al de la actividad pero se queda en STARTED cuando [pausado]:
+ * ARSceneView pausa la sesión ARCore (libera la cámara) y detiene el render, conservando
+ * la misma sesión, la escena y la calibración para reanudar al instante.
+ */
+@Composable
+private fun rememberLifecyclePausable(pausado: Boolean): Lifecycle {
+    val host = LocalLifecycleOwner.current.lifecycle
+    val owner = remember { ArLifecycleOwner() }
+    val pausadoActual by rememberUpdatedState(pausado)
+    val sincronizar = remember(host, owner) {
+        {
+            val tope = if (pausadoActual) Lifecycle.State.STARTED else Lifecycle.State.RESUMED
+            // Nunca DESTROYED: el registro debe poder reanudarse; al salir de la
+            // composición ARSceneView cierra la sesión por su cuenta.
+            val destino = minOf(host.currentState, tope).coerceAtLeast(Lifecycle.State.CREATED)
+            if (owner.registry.currentState != destino) owner.registry.currentState = destino
+        }
+    }
+    DisposableEffect(host, owner) {
+        val observador = LifecycleEventObserver { _, _ -> sincronizar() }
+        host.addObserver(observador)
+        onDispose { host.removeObserver(observador) }
+    }
+    LaunchedEffect(pausado) { sincronizar() }
+    return owner.lifecycle
+}
+
+private class MaterialesFlecha(
+    val punta: MaterialInstance,
+    val cuerpo: MaterialInstance,
+    val halo: MaterialInstance,
+    val chevron: MaterialInstance,
+    val anillo: MaterialInstance,
+    val meta: MaterialInstance,
+)
+
+/**
+ * Nodos de la flecha 3D y su animación. Se actualizan directamente en el bucle de ARCore,
+ * sin pasar por el estado de Compose, para que posición y giro correspondan siempre al
+ * cuadro de cámara que se está dibujando.
+ */
+private class Flecha3d {
+    var raiz: SceneNode? = null
+    var flecha: SceneNode? = null
+    var halo: SceneNode? = null
+    val chevrones = arrayOfNulls<SceneNode>(3)
+    var anillo: SceneNode? = null
+    var meta: SceneNode? = null
+
+    private var giro: Float? = null
+    private var paleta: Int = -1
+    private val centroVisual = floatArrayOf(0f, -0.26f, -1.7f)
+    private val centroMundo = FloatArray(3)
+
+    fun ocultar() {
+        raiz?.isVisible = false
+        giro = null
+    }
+
+    fun actualizar(
+        frame: Frame,
+        norte: Float,
+        modo: ModoFlecha?,
+        rumbo: Double?,
+        headingVista: Float?,
+        materiales: MaterialesFlecha,
+    ) {
+        val raiz = raiz ?: return
+        if (modo == null || (modo != ModoFlecha.LLEGADA && rumbo == null)) {
+            ocultar()
+            return
+        }
+        // Segundos con precisión suficiente para animar (el timestamp de ARCore es grande).
+        val t = (frame.timestamp % 3_600_000_000_000L) / 1_000_000_000.0
+        // La pose orientada al display compensa el giro físico del teléfono
+        // y mantiene el indicador dentro del encuadre también en horizontal.
+        frame.camera.displayOrientedPose.transformPoint(centroVisual, 0, centroMundo, 0)
+        val flotacion = (sin(t * 2.4) * 0.03).toFloat()
+        raiz.position = Position(centroMundo[0], centroMundo[1] + flotacion, centroMundo[2])
+        raiz.isVisible = true
+
+        val llegada = modo == ModoFlecha.LLEGADA
+        flecha?.isVisible = !llegada
+        halo?.isVisible = !llegada
+        chevrones.forEach { it?.isVisible = !llegada }
+        meta?.isVisible = llegada
+
+        if (llegada) {
+            raiz.rotation = Rotation(y = ((t * 90.0) % 360.0).toFloat())
+            val pulso = (1.0 + 0.08 * sin(t * 4.0)).toFloat()
+            meta?.scale = Scale(pulso)
+            animarAnillo(t, materiales, ColorLlegada)
+            aplicarPaleta(PALETA_LLEGADA, materiales)
+            return
+        }
+
+        val objetivo = ArAlignment.targetRotation(norte, rumbo!!)
+        val actual = giro
+        giro = if (actual == null) objetivo else {
+            val delta = GeoUtils.relativeBearing(objetivo.toDouble(), actual.toDouble()).toFloat()
+            // Interpolación suave solo cuando cambia el tramo; el giro del teléfono no la afecta.
+            if (abs(delta) > 0.3f) actual + delta * 0.25f else actual
+        }
+        raiz.rotation = Rotation(y = giro!!)
+
+        val alineado = headingVista == null ||
+            abs(GeoUtils.relativeBearing(rumbo, headingVista.toDouble())) <= TOLERANCIA_ALINEADO
+        aplicarPaleta(if (alineado) PALETA_ALINEADO else PALETA_GIRO, materiales)
+
+        // Latido de la flecha y halo que respira alrededor.
+        val latido = sin(t * 4.2)
+        flecha?.scale = Scale((1.0 + 0.05 * latido).toFloat())
+        halo?.scale = Scale((1.16 + 0.10 * latido).toFloat())
+
+        // Chevrones que fluyen hacia adelante indicando el sentido de la marcha.
+        val velocidad = if (alineado) 0.9 else 0.5
+        chevrones.forEachIndexed { i, chevron ->
+            chevron ?: return@forEachIndexed
+            val fase = ((t * velocidad + i / chevrones.size.toDouble()) % 1.0)
+            val z = (-0.46 - fase * 0.8).toFloat()
+            val s = (0.15 + 0.85 * sin(fase * PI)).toFloat()
+            chevron.position = Position(0f, 0f, z)
+            chevron.scale = Scale(s, s, s * 0.35f)
+        }
+        animarAnillo(t, materiales, if (alineado) ColorAlineado else ColorGiro)
+    }
+
+    /** Onda que se expande desde la base de la flecha y se desvanece. */
+    private fun animarAnillo(t: Double, materiales: MaterialesFlecha, color: Color) {
+        val fase = (t * 0.7) % 1.0
+        anillo?.scale = Scale((0.45 + fase * 1.2).toFloat())
+        materiales.anillo.setColor(color.copy(alpha = ((1.0 - fase) * 0.6).toFloat()))
+    }
+
+    private fun aplicarPaleta(nueva: Int, materiales: MaterialesFlecha) {
+        if (nueva == paleta) return
+        paleta = nueva
+        val (principal, base) = when (nueva) {
+            PALETA_GIRO -> ColorGiro to ColorGiroBase
+            PALETA_LLEGADA -> ColorLlegada to ColorLlegadaBase
+            else -> ColorAlineado to ColorAlineadoBase
+        }
+        materiales.punta.setColor(principal)
+        materiales.cuerpo.setColor(base)
+        materiales.chevron.setColor(principal)
+        materiales.halo.setColor(principal.copy(alpha = 0.26f))
+        materiales.meta.setColor(ColorLlegada)
+    }
+
+    private companion object {
+        const val PALETA_ALINEADO = 0
+        const val PALETA_GIRO = 1
+        const val PALETA_LLEGADA = 2
+    }
+}
+
+private fun diferenciaAngular(a: Float, b: Float): Float = ((a - b + 540f) % 360f) - 180f
 
 private fun trackingMensaje(motivo: TrackingFailureReason?): String = when (motivo) {
     TrackingFailureReason.INSUFFICIENT_LIGHT -> "Falta luz. Busca un lugar más iluminado."
@@ -379,56 +692,131 @@ private fun trackingMensaje(motivo: TrackingFailureReason?): String = when (moti
     else -> "Mueve lentamente el teléfono con buena luz para que ARCore reconozca el entorno."
 }
 
+/** Retícula animada mientras se alinea el rumbo AR con la brújula. */
+@Composable
+private fun CalibracionIndicador(mensaje: String, modifier: Modifier = Modifier) {
+    val transicion = rememberInfiniteTransition(label = "calibracion")
+    val giro by transicion.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing)),
+        label = "giro",
+    )
+    val pulso by transicion.animateFloat(
+        initialValue = 0.85f, targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "pulso",
+    )
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.size(96.dp).graphicsLayer { scaleX = pulso; scaleY = pulso }) {
+            val r = size.minDimension / 2f
+            drawCircle(Color.White.copy(alpha = 0.25f), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
+            drawArc(
+                color = ColorAlineado, startAngle = giro, sweepAngle = 100f, useCenter = false,
+                style = Stroke(4.dp.toPx()),
+            )
+            drawArc(
+                color = ColorLlegada, startAngle = giro + 180f, sweepAngle = 60f, useCenter = false,
+                style = Stroke(4.dp.toPx()),
+            )
+            drawCircle(Color.White, 3.dp.toPx())
+        }
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = HudBackground.copy(alpha = 0.85f),
+            modifier = Modifier.padding(top = 8.dp),
+        ) {
+            Text(
+                mensaje,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun FlechaRefugioOverlay(
-    rumbo: Double,
+    rumbo: Double?,
     paso: String,
     heading: Float?,
+    sincronizadaAr: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val relativo = remember(rumbo, heading) {
-        if (heading != null && heading.isFinite()) {
-            GeoUtils.relativeBearing(rumbo, heading.toDouble()).toFloat()
-        } else 0f
+    // Sin animación de rotación: debe seguir exactamente a la flecha 3D, cuadro a cuadro.
+    val relativo = if (rumbo != null && heading != null && heading.isFinite()) {
+        GeoUtils.relativeBearing(rumbo, heading.toDouble()).toFloat()
+    } else 0f
+    val llegada = rumbo == null
+    val esDeFrente = abs(relativo) <= TOLERANCIA_ALINEADO
+    val colorObjetivo = when {
+        llegada -> ColorLlegada
+        esDeFrente -> ColorAlineado
+        else -> ColorGiro
     }
-    val esDeFrente = abs(relativo) <= 15f
-    val colorFlecha = if (esDeFrente) Color(0xFF00FF66) else Color(0xFFFFD700)
+    val colorFlecha by animateColorAsState(colorObjetivo, label = "colorFlecha")
+    val transicion = rememberInfiniteTransition(label = "brujula")
+    val brillo by transicion.animateFloat(
+        initialValue = 0.25f, targetValue = 0.6f,
+        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        label = "brillo",
+    )
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xEC101820),
-        border = BorderStroke(1.5.dp, colorFlecha.copy(alpha = 0.8f)),
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xE6101820),
+        border = BorderStroke(1.5.dp, colorFlecha.copy(alpha = 0.85f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .background(Color(0xFF1E293B), CircleShape),
+                    .size(56.dp)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(colorFlecha.copy(alpha = brillo), Color(0xFF1E293B)),
+                        ),
+                        CircleShape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .graphicsLayer { rotationZ = relativo },
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    val path = Path().apply {
-                        moveTo(w / 2f, 0f)
-                        lineTo(w * 0.85f, h * 0.70f)
-                        lineTo(w * 0.55f, h * 0.55f)
-                        lineTo(w * 0.55f, h)
-                        lineTo(w * 0.45f, h)
-                        lineTo(w * 0.45f, h * 0.55f)
-                        lineTo(w * 0.15f, h * 0.70f)
-                        close()
+                Canvas(Modifier.size(56.dp)) {
+                    val r = size.minDimension / 2f
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    drawCircle(colorFlecha.copy(alpha = 0.6f), r - 1.dp.toPx(), c, style = Stroke(1.5.dp.toPx()))
+                    // Marca fija "adelante" en la parte superior del dial.
+                    drawLine(
+                        Color.White.copy(alpha = 0.8f),
+                        Offset(c.x, 3.dp.toPx()), Offset(c.x, 9.dp.toPx()),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                }
+                if (llegada) {
+                    Text("✓", color = colorFlecha, style = MaterialTheme.typography.headlineSmall)
+                } else {
+                    Canvas(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .graphicsLayer { rotationZ = relativo },
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val path = Path().apply {
+                            moveTo(w / 2f, 0f)
+                            lineTo(w * 0.92f, h * 0.62f)
+                            lineTo(w * 0.62f, h * 0.55f)
+                            lineTo(w * 0.62f, h)
+                            lineTo(w * 0.38f, h)
+                            lineTo(w * 0.38f, h * 0.55f)
+                            lineTo(w * 0.08f, h * 0.62f)
+                            close()
+                        }
+                        drawPath(path, color = colorFlecha)
                     }
-                    drawPath(path, color = colorFlecha)
                 }
             }
 
@@ -437,14 +825,26 @@ private fun FlechaRefugioOverlay(
                     text = paso,
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = instruccionDeGiro(rumbo, heading),
+                    text = when {
+                        llegada -> "Llegaste a la zona del refugio"
+                        esDeFrente -> "✓ De frente · sigue así"
+                        else -> instruccionDeGiro(rumbo, heading)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = colorFlecha,
                 )
+                if (!sincronizadaAr) {
+                    Text(
+                        "Brújula del teléfono",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                }
             }
         }
     }
