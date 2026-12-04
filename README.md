@@ -1,4 +1,4 @@
-﻿# CarmenAR
+﻿# CarmenAR FINALIZADO
 
 Prototipo Android de orientación peatonal hacia refugios de referencia en Ciudad del Carmen. Mapa y rutas locales precargadas; el asistente de ruta (OpenRouter) es opcional y requiere internet.
 
